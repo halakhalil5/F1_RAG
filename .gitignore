@@ -1,0 +1,14 @@
+# secrets - never commit
+config.txt
+.env
+.streamlit/secrets.toml
+
+# environments / caches
+.venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# runtime output
+logs/
+eval/results/*.jsonl

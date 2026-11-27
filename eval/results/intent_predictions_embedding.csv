@@ -1,0 +1,77 @@
+subset,question,gold,last_intent,pred,score,method,correct
+main,What's Max Verstappen's points tally for 2023?,driver_stats,,driver_stats,0.853,embedding,True
+main,Give me Kimi Raikkonen's total number of race victories,driver_stats,,driver_stats,0.793,embedding,True
+main,How did Nico Rosberg usually finish at Suzuka on average?,driver_stats,,REPHRASE,0.692,embedding,False
+main,Count the top-three finishes George Russell had in 2024,driver_stats,,REPHRASE,0.761,embedding,False
+main,How many Grands Prix did Jenson Button start in his career?,driver_stats,,REPHRASE,0.746,embedding,False
+main,Senna's victories from 1988 to 1991?,driver_stats,,driver_stats,0.905,embedding,True
+main,Did Bottas score many points in 2019? Give me the number,driver_stats,,driver_stats,0.93,embedding,True
+main,"Between Hamilton and Rosberg, who beat the other more often at Mercedes?",head_to_head,,head_to_head,0.836,embedding,True
+main,Russell or Hamilton in 2023 - who had the upper hand in races?,head_to_head,,head_to_head,0.758,embedding,True
+main,"In qualifying, did Vettel or Webber come out ahead more often?",head_to_head,,head_to_head,0.789,embedding,True
+main,Teammate record: Button against Hamilton at McLaren,head_to_head,,head_to_head,0.697,embedding,True
+main,Give me the Prost versus Senna head to head,head_to_head,,head_to_head,0.681,embedding,True
+main,Ocon compared to Gasly at Alpine,head_to_head,,head_to_head,0.861,embedding,True
+main,Which of Bottas and Zhou finished in front more?,head_to_head,,head_to_head,0.715,embedding,True
+main,What was Mercedes' points haul in 2016?,constructor_performance,,REPHRASE,0.652,embedding,False
+main,Who were Ferrari's race drivers in 2010?,constructor_performance,,constructor_performance,0.889,embedding,True
+main,How often did Haas cars reach the finish between 2016 and 2020?,constructor_performance,,REPHRASE,0.686,embedding,False
+main,Number of Grand Prix victories for Williams in 1992,constructor_performance,,race_result,0.809,embedding,False
+main,Did Alpine have a lot of DNFs from 2021 to 2023?,constructor_performance,,constructor_performance,0.915,embedding,True
+main,redbull total points 2022,constructor_performance,,constructor_performance,0.856,embedding,True
+main,Which drivers did McLaren field in 2023?,constructor_performance,,REPHRASE,0.857,embedding,False
+main,Who took the victory at the 2008 Singapore Grand Prix?,race_result,,race_result,0.875,embedding,True
+main,Name the top three finishers of the 2012 Brazilian GP,race_result,,race_result,0.773,embedding,True
+main,What position did Alonso end up in at the 2023 Bahrain Grand Prix?,race_result,,REPHRASE,0.842,embedding,False
+main,How many drivers failed to finish the 2011 Canadian Grand Prix?,race_result,,REPHRASE,0.735,embedding,False
+main,Which driver won the 2020 Italian Grand Prix?,race_result,,race_result,0.898,embedding,True
+main,Show me the podium of the 1998 Belgian Grand Prix,race_result,,REPHRASE,0.857,embedding,False
+main,"Did Leclerc finish the 2022 Spanish Grand Prix, and where?",race_result,,race_result,0.947,embedding,True
+main,Which country hosts the Hungaroring?,circuit_facts,,REPHRASE,0.529,embedding,False
+main,How many world championship races has Spa staged?,circuit_facts,,REPHRASE,0.547,embedding,False
+main,When did F1 last visit Istanbul Park?,circuit_facts,,circuit_facts,0.699,embedding,True
+main,Which driver has the most wins at the Circuit Gilles Villeneuve?,circuit_facts,,REPHRASE,0.786,embedding,False
+main,What city is the Albert Park track in?,circuit_facts,,circuit_facts,0.795,embedding,True
+main,When did Zandvoort host its first world championship Grand Prix?,circuit_facts,,REPHRASE,0.744,embedding,False
+main,Most successful driver ever at Hockenheim,circuit_facts,,circuit_facts,0.974,embedding,True
+main,Who started on pole for the 2018 Abu Dhabi Grand Prix?,qualifying_grid,,qualifying_grid,0.884,embedding,True
+main,Number of poles Vettel collected in 2011,qualifying_grid,,qualifying_grid,0.787,embedding,True
+main,Which driver made up the most positions at the 2022 Belgian Grand Prix?,qualifying_grid,,REPHRASE,0.806,embedding,False
+main,How often did Albon get into Q3 in 2023?,qualifying_grid,,qualifying_grid,0.871,embedding,True
+main,What was Russell's qualifying position at the 2024 British Grand Prix?,qualifying_grid,,qualifying_grid,0.882,embedding,True
+main,Who was fastest in qualifying at the 2021 Monaco Grand Prix?,qualifying_grid,,REPHRASE,0.796,embedding,False
+main,How many pole positions did Leclerc take between 2019 and 2022?,qualifying_grid,,qualifying_grid,0.914,embedding,True
+main,Which stop was the quickest at the 2022 Dutch Grand Prix?,pit_stops,,pit_stops,0.942,embedding,True
+main,How many times did Hamilton pit during the 2021 Abu Dhabi Grand Prix?,pit_stops,,pit_stops,0.796,embedding,True
+main,On average how many stops did drivers make at the 2016 Chinese Grand Prix?,pit_stops,,pit_stops,0.904,embedding,True
+main,Which constructor's pit crew was fastest on average at the 2023 Japanese Grand Prix?,pit_stops,,pit_stops,0.857,embedding,True
+main,Fastest pit stop of the 2012 European Grand Prix,pit_stops,,pit_stops,0.92,embedding,True
+main,Did Norris stop twice at the 2024 Miami Grand Prix?,pit_stops,,race_result,0.82,embedding,False
+main,Pit stop count per driver in the 2019 German Grand Prix,pit_stops,,pit_stops,0.831,embedding,True
+main,Who collected the most Grand Prix points in 2005?,season_history,,season_history,0.865,embedding,True
+main,How many rounds did the 1976 season have?,season_history,,season_history,0.733,embedding,True
+main,List the drivers who moved to a new team between 2018 and 2019,season_history,,season_history,0.835,embedding,True
+main,How many drivers competed in 1990?,season_history,,season_history,0.846,embedding,True
+main,Who topped the points in the 2012 season?,season_history,,season_history,0.698,embedding,True
+main,Which drivers switched teams from 2023 to 2024?,season_history,,season_history,0.947,embedding,True
+main,How many Grands Prix were on the 1961 calendar?,season_history,,REPHRASE,0.746,embedding,False
+main,Is Russell going to make the podium at the 2024 Las Vegas Grand Prix?,podium_prediction,,podium_prediction,0.96,embedding,True
+main,Podium odds for Sainz at the 2024 Mexico City Grand Prix,podium_prediction,,podium_prediction,0.821,embedding,True
+main,Predict whether Hamilton finishes top three at Silverstone 2024 from P2 on the grid,podium_prediction,,podium_prediction,0.722,embedding,True
+main,Would Alonso get a podium at the 2023 Saudi Arabian Grand Prix if he qualified 3rd?,podium_prediction,,podium_prediction,0.887,embedding,True
+main,How likely is Perez to finish in the top 3 at the 2024 Bahrain Grand Prix?,podium_prediction,,podium_prediction,0.944,embedding,True
+main,Use the model to forecast Norris at Zandvoort in 2024,podium_prediction,,podium_prediction,0.578,embedding,True
+main,What's the probability that Leclerc reaches the podium in Monaco 2024?,podium_prediction,,REPHRASE,0.777,embedding,False
+main,What is the tallest mountain in Africa?,out_of_scope,,out_of_scope,0.286,embedding,True
+main,Which F1 driver is the most talented in your opinion?,out_of_scope,,out_of_scope,0.875,embedding,True
+main,What was the lap record at Monza in 2020?,out_of_scope,,REPHRASE,0.608,embedding,False
+main,Which tyre compounds did Ferrari pick at the 2022 British Grand Prix?,out_of_scope,,race_result,0.706,embedding,False
+main,How much is Lewis Hamilton paid by Ferrari?,out_of_scope,,out_of_scope,0.671,embedding,True
+main,Who will be world champion in 2026?,out_of_scope,,out_of_scope,0.611,embedding,True
+main,Can you recommend a good pizza place?,out_of_scope,,out_of_scope,0.243,embedding,True
+followup,And in 2020?,driver_stats,driver_stats,driver_stats,1.0,cached,True
+followup,What about Norris?,driver_stats,driver_stats,driver_stats,1.0,cached,True
+followup,2021?,constructor_performance,constructor_performance,constructor_performance,1.0,cached,True
+followup,And the 2018 one?,race_result,race_result,race_result,1.0,cached,True
+followup,How about Ferrari?,constructor_performance,constructor_performance,REPHRASE,0.476,embedding,False
+followup,What about the capital of Spain?,out_of_scope,driver_stats,out_of_scope,0.41,embedding,True

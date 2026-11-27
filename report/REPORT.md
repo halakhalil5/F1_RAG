@@ -1,0 +1,237 @@
+# Milestone 3 report: Graph-RAG Formula 1 assistant
+
+> Status: skeleton. Sections marked **TODO (run ...)** are filled from `eval/results/` after running the
+> scripts against the live graph and with an API key. Numbers already given were produced by the scripts.
+
+## 1. System architecture
+
+```mermaid
+flowchart LR
+    U[User message] --> IC[Intent classification<br/>rules / embeddings / hybrid]
+    IC -->|out_of_scope| R[Refusal<br/>no retrieval]
+    IC -->|follow-up| C[(Entity cache)]
+    IC --> EE[Entity extraction<br/>names, aliases, years]
+    C <--> EE
+    EE -->|missing / ambiguous| Q[Clarifying question]
+    EE -->|graph intents| T[Cypher template<br/>parameters only]
+    T --> KG[(Neo4j knowledge graph<br/>Milestone 2 schema)]
+    KG --> ROWS[Named rows + subgraph]
+    ROWS -->|empty| ND[No-data message]
+    ROWS --> LLM[Grounded prompt<br/>persona / context / task]
+    LLM --> A1[Model A answer]
+    LLM --> A2[Model B answer]
+    A1 & A2 --> UI[Streamlit chat<br/>+ retrieval trace + cache]
+    EE -->|podium_prediction| PV[Prediction view<br/>pre-filled features]
+    PV --> M[Saved M1 pipeline<br/>imputer + scaler + RF]
+    M --> SH[Live SHAP / LIME]
+    KG -->|pre-race facts, date < race| EX
+    SH --> EX[Explanation prompt] --> UI2[Prediction view:<br/>probability, class, plot, explanation]
+```
+
+Questions and predictions share one knowledge graph: the explanation prompt receives pre-race graph facts
+(driver at the circuit, season so far, team reliability) filtered to `Race.date < scored race date`.
+
+## 2. Question types and examples
+
+| Intent | Entities needed | Example | Template(s) | Hops |
+|---|---|---|---|---|
+| driver_stats | driver (+ season / range / circuit) | How many podiums did Leclerc get in 2022? | `driver_stats.summary`, `driver_stats.at_circuit` | Result→Race→Season / Result→Race→Circuit |
+| head_to_head | driver, driver_b (+ team, season) | Who finished ahead more often, Norris or Ricciardo at McLaren? | `head_to_head.race`, `.qualifying`, `.any_team` | Driver←Result→Race←Result→Driver, both →Constructor |
+| constructor_performance | constructor (+ season / range) | How reliable was Williams between 2014 and 2021? | `constructor.summary`, `constructor.drivers` | Result→Race→Season, →Status, →Driver |
+| race_result | race (GP + year) (+ driver) | Who won the 2019 German Grand Prix? | `race_result.winner/podium/driver_finish/retirements` | Result→Race, →Driver, →Constructor, →Status |
+| circuit_facts | circuit | Who has won the most races at Interlagos? | `circuit.info`, `circuit.top_winners` | Result→Race→Circuit |
+| qualifying_grid | race or driver (+ season) | Which driver gained the most places from the grid at Monza in 2021? | `qualifying.pole/driver_position/driver_summary/grid_gain`, `pole_from_grid` | Qualifying→Race, →Driver, →Constructor |
+| pit_stops | race (+ driver / team) | What was the fastest pit stop at the 2023 Qatar Grand Prix? | `pit_stops.fastest/driver_stops/avg_stops/team_avg` | PitStop→Race, PitStop→Driver←Result→Constructor |
+| season_history | season or two seasons | Which drivers changed teams between 2020 and 2021? | `season.points_leader/constructor_leader/counts/team_changes` | Result→Race→Season, →Constructor |
+| podium_prediction | driver (+ race, grid, qualifying) | Predict Norris at the 2024 Miami Grand Prix | prediction path | pre-race facts only |
+| out_of_scope | none | What's the capital of France? | none (refusal) | none |
+
+Requirements met: 10 intents, every table row covered. Multi-hop types: driver_stats, head_to_head,
+circuit_facts, pit_stops, season_history. Multi-entity types: head_to_head, race_result (race + driver),
+pit_stops (race + driver), driver_stats (driver + circuit). New compared with the M2 queries: race_result,
+circuit_facts, qualifying_grid, pit_stops, plus new templates in driver_stats, constructor_performance and
+season_history.
+
+All templates were run against the live graph by `python -m eval.eval_qa`: 36/36 items return the right intent,
+entities, template and status (`eval/results/qa_pipeline.csv`).
+
+## 3. Intent classification comparison
+
+70 labelled questions (7 per intent, phrased differently from the classifier bank) + 6 follow-ups.
+Results from `eval/results/intent_summary*.md`. Confusion matrices: `eval/results/intent_confusion_*.png`.
+
+| Method | First run (main set) | After improvement (main set) | Follow-ups (after) |
+|---|---|---|---|
+| Rule-based | 0.757 | 0.929 | 1.000 |
+| Embedding similarity (all-MiniLM-L6-v2, masked names) | 0.757 | 0.700 | 0.833 |
+| Hybrid (rules if confident, else embeddings) | 0.871 | **0.986** | 1.000 |
+
+**Deployed: hybrid.** It has the highest accuracy and asks for a rephrase least often. Out-of-scope is never
+decided by embedding similarity alone: a lexical check (out-of-scope patterns or no Formula 1 cue at all)
+must agree.
+
+Embedding thresholds (MIN_SCORE 0.55, MARGIN 0.04) were chosen by leave-one-out on the example bank
+(`eval/tune_embedding.py`), not on the test set. The embedding score drop after the change (0.757 → 0.700)
+comes from the stricter, bank-tuned threshold and a masking fix. Caveat: the rule patterns were extended
+after looking at the first-run errors, so the "after" numbers for rules and hybrid are optimistic. A
+held-out set written by another team member should confirm them (**TODO**).
+
+## 4. LLM comparison
+
+Four Groq models from three families (OpenAI gpt-oss 20B and 120B, Alibaba Qwen3.8 27B, SDAIA ALLaM 7B).
+Every model gets the same prompts and the same retrieved rows: 35 cases (31 answerable, 4 refusal probes:
+2 out-of-scope, 2 empty results), each run zero/few-shot × prompt v1/v2, 560 calls with 0 API errors.
+Full table: `eval/results/llm_summary.md`; every answer: `llm_answers.csv`.
+
+Metrics:
+* **correctness**: share of the gold facts found in the answer. Gold facts are the asked metric's column(s)
+  of the rows the correct template returns: Podiums for "How many podiums…?", the first row only for
+  "most / fastest" questions.
+* **faithfulness**: 1 if the answer has no number or driver/team name missing from the context.
+* **refusal**: out-of-scope and empty-result probes answered with "no data".
+
+Deployed configuration (prompt v2, zero-shot):
+
+| Model | Correctness | Faithfulness | Refusal | Latency (s) | Tokens in / out |
+|---|---|---|---|---|---|
+| gpt-oss-120b | 0.919 | **1.000** | 1.00 | 1.93 | 560 / 88 |
+| qwen3.8-27b | **0.935** | 0.971 | 1.00 | 1.90 | 548 / **38** |
+| gpt-oss-20b | 0.887 | **1.000** | 1.00 | 1.98 | 560 / 78 |
+| allam-2-7b | 0.860 | 0.857 | 0.75 | 3.93 | 597 / 76 |
+
+* The three larger models are close: about 0.9 correctness and 0.97–1.0 faithfulness. Qwen gives the
+  shortest answers (half the output tokens). The app compares gpt-oss-120b and qwen3.8-27b by default.
+* allam-2-7b is clearly weakest. On the empty 1955 qualifying query it invented a pole count instead of
+  refusing.
+* **Correction to our own metric.** The first version required every key column of the first 3 rows. That
+  scored "Charles Leclerc recorded 11 podiums in 2022" at 0.2, because starts, points, wins and the average
+  finish were not repeated, and it penalised the "answer only the asked metric" instruction in v2. The
+  first-run numbers under that metric are kept in `llm_summary_metric_v1.md`. The answers were rescored
+  without new calls (`python -m eval.eval_llm --rescore`).
+
+**Prediction explanations** (`python -m eval.eval_explanations`): 6 cases (3 predicted podiums, 3 predicted
+non-podiums) × 4 models, 0 API errors. The metrics:
+* Fidelity recall: share of the top-3 local SHAP features the explanation names.
+* Precision: share of the named features that are in the SHAP list.
+* Faithfulness: as above, no number missing from the context.
+* Causal rate: keyword flag.
+
+| Model | Top-3 recall | Precision | Faithfulness | Causal flag | Latency (s) | Tokens out |
+|---|---|---|---|---|---|---|
+| gpt-oss-120b | 0.889 | 0.808 | 0.667 | 0.000 | 1.13 | 344 |
+| gpt-oss-20b | 0.889 | 0.815 | **1.000** | 0.167 | 0.59 | 260 |
+| qwen3.8-27b | 0.889 | 0.806 | **1.000** | 0.333 | 3.03 | 305 |
+| allam-2-7b | 0.167 | 0.306 | 0.667 | 0.167 | 0.87 | 389 |
+
+Reading the flagged answers by hand:
+* **allam-2-7b does not explain the model.** It names features outside the SHAP list and invents statistics
+  (Leclerc at Monaco "4 wins, 16 podiums"; Verstappen "3 podiums in the last 5 races (80%)").
+* **gpt-oss-120b's two unfaithful answers are real misreads:**
+  * Verstappen: "8 podiums in the last 5 races, i.e. 0.8". The 0–1 rate was turned into a count.
+  * Albon: the context says "average finish gap to team-mate = -6.2 places" and it wrote "6.2 places behind
+    his teammate". The sign was read the wrong way round.
+* **The causal-keyword flag over-counts.**
+  * gpt-oss-20b was flagged for "rather than any single cause", which is a disclaimer.
+  * qwen's flags ("driven by", "due to his total career starts") describe the model's weights, not
+    real-world causes. They are borderline, and the raters decide in the qualitative sheet.
+  * allam's "that is why he…" is genuinely causal.
+* **Context problem found:** for a season opener the standings features hold their "no standing yet" values
+  (championship position 20, points share 0). gpt-oss-120b explained these literally ("being 20th in the
+  championship… took about −1.5 pp"). The explanation context should say what these defaults mean, and the
+  team-mate gap should state its sign convention (negative = finished ahead).
+
+The app explains with Model A (gpt-oss-120b by default). On these 6 cases gpt-oss-20b did as well or better:
+the same fidelity, fully faithful, and the fastest. With only 6 cases the difference is two answers, so we
+report it rather than switch models.
+
+| Driver | Race | Probability | Predicted | Actual |
+|---|---|---|---|---|
+| Max Verstappen | 2023 Bahrain GP | 0.635 | podium | 1 |
+| Oscar Piastri | 2024 Italian GP | 0.607 | podium | 2 |
+| Lando Norris | 2024 Miami GP | 0.307 | no podium | 1 |
+| Alexander Albon | 2023 British GP | 0.053 | no podium | 8 |
+| Logan Sargeant | 2024 Bahrain GP | 0.014 | no podium | 20 |
+| Charles Leclerc | 2024 Monaco GP | 0.693 | podium | 1 |
+
+## 5. Qualitative sheet
+
+**TODO (run `python -m eval.qualitative_sheet`)**: two raters fill `rater1_fluency`, `rater2_fluency` (1-5)
+and `causal_flag` in `eval/results/qualitative_sheet.csv` (40 questions x each model).
+
+## 6. Error analysis
+
+**TODO (run `python -m eval.eval_qa`)**: failures grouped by stage (intent, entity, query, model misread the
+rows, hallucination). `eval/results/qa_error_analysis.md` covers the pipeline stages. Misreads and
+hallucinations come from `llm_answers.csv` (`extra_numbers`, `extra_names`).
+
+Pipeline stages (`python -m eval.eval_qa`, 36 items through the real pipeline against the live graph): **36/36
+correct** for intent, entities, template and status. The only failure in the first run was an intent error: the
+follow-up "How many points did he score in 2012?" was moved to constructor_performance by the embedding model.
+It was fixed by keeping the previous intent when the message uses a pronoun and the rules agree with that intent.
+
+Language-model errors (from `llm_answers.csv`):
+* **Misread the rows**: "How many cars retired from the 2016 Monaco GP?" → "Two cars". The row says
+  Did_Not_Finish = 7, but gpt-oss-120b (v2) took the status label "Retired x2" because it matched the
+  question's wording.
+* **Hallucination from the few-shot examples**: allam-2-7b with few-shot answered a Norris question with
+  "…while Charles Leclerc secured 2 podiums" and added "Mercedes" to a Monaco answer. These facts come from
+  the worked examples, not the context. 27 of its 35 v1 few-shot answers were unfaithful.
+* **Hallucination on empty context**: allam-2-7b gave Fangio "3 pole positions" (v1 few-shot) and "1 pole
+  position" (v2 zero-shot) in 1955, where the graph has no qualifying rows.
+* **Omission**: v2 answers to "Who won…?" sometimes drop the team (correctness 0.5). The fact is right but
+  shorter than the gold.
+
+Known examples found during development:
+* Entity: "driver" in "Which driver gained the most places…" matched the 1950s driver Paddy Driver.
+* Entity: "Hamilton" matched Lewis and Duncan Hamilton, which forced a clarifying question on every Hamilton
+  question.
+* Model (prediction): Norris at the 2024 Miami GP is predicted "no podium" (30.7%) but he won. The model
+  relies mostly on grid, qualifying and recent podium rate.
+
+## 7. Before-and-after notes
+
+* **Zero-shot vs few-shot**: few-shot did not help any model.
+  * Correctness was equal or lower with few-shot (prompt v1: gpt-oss-120b 1.000 → 0.984, gpt-oss-20b
+    0.919 → 0.855, allam 0.871 → 0.425).
+  * It cost about 1.8× the input tokens and 2–3× the latency.
+  * For the 7B model it was harmful: facts from the examples leaked into its answers (faithfulness
+    0.857 → 0.229).
+  * Decision: zero-shot by default. Few-shot stays a toggle in the app.
+* **Prompt v1 → v2**: v2 adds "answer first", "no arithmetic of your own", "only the asked metric's columns"
+  and "keep row order".
+  * In the first run (v1, zero-shot), faithfulness was the weakest metric for the deployed model
+    (gpt-oss-120b: correctness 1.000, faithfulness 0.943).
+  * v2 raised it to 1.000 (gpt-oss-120b) and lifted allam few-shot from 0.229 to 0.486.
+  * The cost was correctness 1.000 → 0.919 for gpt-oss-120b, mostly shorter answers that drop the team
+    name, plus the one misread above.
+  * We keep v2 as the default: an omitted detail is a smaller failure for a grounded assistant than an
+    unsupported number. The trade-off is stated rather than hidden.
+* **Intent classifier**: first run hybrid 0.871, after paraphrase patterns + bank-tuned thresholds 0.986 (see §3).
+
+## 8. Improvements made
+
+| Issue found | Fix |
+|---|---|
+| Common-word surnames (Driver, Hill, May, Force…) matched as drivers | such names match only when capitalised mid-sentence; added a common-word list |
+| A famous driver's namesake made every question ambiguous ("Hamilton") | candidates narrowed by the years in the question, then a dominance rule (a namesake with < 10% of the leader's starts is dropped). Michael/Ralf/Mick Schumacher still get a clarifying question. |
+| "2021 Brazilian Grand Prix" not found (renamed São Paulo GP) | if the GP name has no race that year, fall back to the circuit(s) that event used |
+| Follow-ups reused optional slots from older, unrelated turns | optional slots are reused only from the immediately previous turn |
+| Embedding classifier confused by names | names masked as DRIVER / TEAM / CIRCUIT / GP / YEAR before embedding |
+| Head-to-head totals left to the LLM (arithmetic errors) | deterministic "ALL (sum of rows)" row added to the retrieved rows |
+| App froze ~15 s when Neo4j was down | short driver timeouts; bolt:// for a local single instance |
+| Neo4j login failed on Windows: the system variable `USERNAME` (the login name) overrode the user in config.txt | Neo4j settings read from config.txt first; overrides only via `NEO4J_*` variables |
+| Groq retired the Llama models (`model_not_found`) | switched to the chat models Groq still serves; app defaults to the two best by our evaluation |
+| Follow-up "How many points did he score…?" sent to the team intent | keep the previous intent when a pronoun refers back and the rules agree |
+| Correctness metric demanded every column, penalising focused answers | gold facts = the asked metric's column(s); first row only for "most / fastest" questions |
+
+## 9. Remaining limitations
+
+* The explanation context does not yet explain the season-opener standing defaults or the sign of the
+  team-mate gap, so models can misread them (see §4).
+* Pre-race features for races after 2024 are approximations (form carried forward, defaults for grid and qualifying).
+* Points are Grand Prix points only. Older seasons' dropped-score rules are not applied, so "points leader" is
+  not always the champion.
+* Pit-stop durations are pit-lane times, not stationary times.
+* The rule classifier is tuned on our phrasing. Unusual wording falls to the embedding model, which often asks
+  for a rephrase.
+* One question type per message: "Who won and who took pole at the 2019 German GP?" answers only one part.

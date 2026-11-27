@@ -1,0 +1,13 @@
+neo4j>=5.20
+streamlit>=1.40
+pandas>=2.2
+numpy>=2.0
+pyarrow>=15
+scikit-learn==1.6.1      # must match the version the Milestone 1 model was pickled with
+shap==0.52.0             # same explainer version as Milestone 1
+lime
+cloudpickle
+matplotlib
+networkx
+sentence-transformers>=3.0
+openai>=1.40             # OpenAI-compatible client used for Groq / OpenRouter / Ollama

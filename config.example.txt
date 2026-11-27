@@ -1,0 +1,18 @@
+# Copy this file to config.txt (git-ignored) and fill in your values.
+# Environment variables with the same names override these values.
+
+# --- Neo4j (the Milestone 2 graph) ---
+URI=neo4j://localhost:7687
+USERNAME=neo4j
+PASSWORD=your-password
+# DATABASE=neo4j
+
+# --- LLM providers (OpenAI-compatible APIs). Only the keys you use are needed. ---
+GROQ_API_KEY=
+# OPENROUTER_API_KEY=
+
+# Comma-separated provider:model list shown in the app and used by the evaluation.
+# LLM_MODELS=groq:openai/gpt-oss-120b,groq:qwen/qwen3.8-27b,groq:openai/gpt-oss-20b,groq:allam-2-7b
+
+# Deployed intent classifier: rules | embedding | hybrid
+# INTENT_METHOD=hybrid
