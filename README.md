@@ -40,13 +40,13 @@ streamlit run app.py
 | `python -m eval.eval_intents` | accuracy + confusion matrix: rules vs embeddings vs hybrid (70 labelled questions + follow-ups) |
 | `python -m eval.tune_embedding` | embedding min-score / margin chosen by leave-one-out on the example bank |
 | `python -m eval.eval_qa` | 36 QA items through the real pipeline; error analysis by stage |
+| `python -m eval.eval_llm` | all models x zero/few-shot x prompt v1/v2 on the same gold rows: correctness, faithfulness, refusal, latency, tokens |
+| `python -m eval.eval_explanations` | 6 driver-and-race explanation cases: fidelity, causal-language flag |
+| `python -m eval.qualitative_sheet` | the 40-item sheet (4 questions x 10 intents x each model) for two raters |
 
 Run them from the repo root as modules (`python -m eval.eval_llm`, not `python -m eval_llm`).
 On Windows, Neo4j credentials are read from `config.txt` first: the system variable `USERNAME` is ignored
 (override with `NEO4J_USERNAME` etc. if needed).
-| `python -m eval.eval_llm` | all models x zero/few-shot x prompt v1/v2 on the same gold rows: correctness, faithfulness, refusal, latency, tokens |
-| `python -m eval.eval_explanations` | 6 driver-and-race explanation cases: fidelity, causal-language flag |
-| `python -m eval.qualitative_sheet` | the 40-item sheet (4 questions x 10 intents x each model) for two raters |
 
 Gold facts are the rows returned by the correct template at evaluation time (`eval/gold.py`), not hand-written numbers.
 
@@ -57,8 +57,22 @@ extended for them. The features come from the Milestone 1 feature pipeline, comp
 CSVs (`data/`) with the same leakage rules: only information known before the race (grid, qualifying,
 standings after the previous round, form over the previous 5 races). The export
 `artifacts/feature_lookup.parquet` holds one row per (race, driver) for 1950-2024. For a race outside the
-lookup (e.g. 2025) the driver's most recent pre-race form is carried forward, and grid and qualifying fall
-back to defaults the user can edit. The model and its preprocessing are loaded from
+lookup the app does not recompute anything: all 21 values come from the lookup, and a what-if ("what if
+Norris started P1?") replaces only the grid (the grid penalty follows). For a race outside the data (2025+)
+the qualifying values (grid, qualifying position, pit-lane start, Q1 gap) are asked from the user; the rest is
+computed from the lookup rows and the official standings tables with the M1 definitions (starts, driver and
+team last-5 podium rates within the current or previous season, standings after the previous round, a
+season opener has no standing; checked to match the lookup exactly on 1,500 real rows). Standings are
+same-season only, as in M1: a 2025 race gets "no standing yet" unless the user enters the championship
+position; last season's table is never used. One deliberate difference from M1: `has_quali` stays 1 from
+1994 when the qualifying position is copied from the grid (M1 sets 0), so a 2025 row does not look like a
+pre-1994 row. The team mechanical
+DNF rate and the team-mate gap use the latest value in the data. The order is the same as
+in M1: (1) collect values - given by the user, looked up, or estimated from history; (2) run the M1
+`predict_podium()` fill rules on whatever is still missing, which set each default together with its flag
+(no standing yet -> position = number of starters, share 0; no recent history -> rates 0 and team-mate gap
+missing; no qualifying -> qualifying = grid, penalty 0); (3) only `q1_gap_pct` may stay blank, the
+pipeline's GapImputer fills it; (4) `predict_proba`. See `apply_m1_fill_rules` in `f1rag/prediction.py`. The model and its preprocessing are loaded from
 `artifacts/podium_model.pkl` and never refitted. The threshold comes from `artifacts/model_meta.json`.
 
 ## Graph schema

@@ -7,6 +7,9 @@ Member 2 - podium prediction explainer (Section 4).
   (race, driver) 1950-2024, computed from the Milestone 1 CSVs with the Milestone 1 leakage rules
   (only information available before the race: grid, qualifying, standings/form before the race ...).
   The graph is NOT extended for standings.
+* Order of filling a feature row (same as M1): collect values (user / lookup / history estimate) ->
+  apply_m1_fill_rules() on what is still missing (default + its flag) -> only q1_gap_pct may stay blank
+  (the pipeline's GapImputer fills it) -> predict_proba.
 * Probability + class with the Milestone 1 threshold (model_meta.json).
 * Local explanation computed live for the scored row with the Milestone 1 setup: shap.TreeExplainer on the
   forest (values in probability units). LIME (LimeTabularExplainer on lime_train.parquet) is optional.
@@ -97,7 +100,8 @@ _INFO = {
                    "imputer estimate it from the qualifying position."),
     "grid_penalty": ("Grid places lost to penalties", "int", "places", "Grid position minus qualifying position, if positive."),
     "drv_champ_rank_before": ("Driver's championship position before the race", "int", "place",
-                              "Driver standing after the previous round (season start: last season's)."),
+                              "Driver standing after the previous round. With no standing yet (always at a "
+                              "season opener) M1 sets it to the number of starters."),
     "drv_points_share_before": ("Driver's share of the leader's points", "float", "0-1",
                                 "Driver points / championship leader's points before this race."),
     "no_standing_yet": ("No standing yet this season", "binary", "", "Yes at the first race of the driver's season."),
@@ -153,6 +157,8 @@ def validate(values: dict) -> list[str]:
                 and values.get("_q1_gap_unknown"):
             continue
         if v is None or (isinstance(v, float) and math.isnan(v)):
+            if f == "grid_penalty" and errors:       # follows from grid / qualifying: reported there
+                continue
             errors.append(f"{fi.label}: a value is required.")
             continue
         if fi.kind == "binary" and v not in (0, 1):
@@ -168,7 +174,31 @@ def validate(values: dict) -> list[str]:
             errors.append("Gap to fastest Q1 time: only available when qualifying session data exists.")
         if values["pit_lane_start"] == 1 and values["grid"] < values["field_size"] - 5:
             errors.append("A pit-lane starter should have a grid position near the back of the field.")
+        errors += _rule_conflicts(values)
     return errors
+
+
+def _rule_conflicts(v: dict) -> list[str]:
+    """Combinations the M1 fill rules never produce (the model never saw them): a flag says 'no data'
+    but the value it governs is not the M1 default."""
+    lab = lambda f: feature_info()[f].label
+    out = []
+    if v["is_season_opener"] == 1 and v["no_standing_yet"] == 0:
+        out.append(f"{lab('no_standing_yet')}: must be yes at a season opener.")
+    if v["no_standing_yet"] == 1 and (v["drv_champ_rank_before"] != v["field_size"] or v["drv_points_share_before"] != 0):
+        out.append(f"{lab('no_standing_yet')} is yes, so the championship position must equal the number of "
+                   f"starters ({v['field_size']:g}) and the points share must be 0 (M1 rule).")
+    if v["drv_no_recent_history"] == 1 and (v["drv_podium_last5"] != 0 or v["teammate_gap_missing"] != 1):
+        out.append(f"{lab('drv_no_recent_history')} is yes, so the podium rate must be 0 and "
+                   f"'{lab('teammate_gap_missing')}' must be yes (M1 rule).")
+    if v["teammate_gap_missing"] == 1 and v["teammate_gap_last5"] != 0:
+        out.append(f"{lab('teammate_gap_missing')} is yes, so the team-mate gap must be 0 (M1 rule).")
+    if v["team_no_recent_history"] == 1 and (v["team_podium_rate_last5"] != 0 or v["team_mech_dnf_rate_last5"] != 0):
+        out.append(f"{lab('team_no_recent_history')} is yes, so both team rates must be 0 (M1 rule).")
+    if v["has_quali"] == 0 and (v["quali_position"] != v["grid"] or v["grid_penalty"] != 0):
+        out.append(f"{lab('has_quali')} is no, so the qualifying position must equal the grid slot and the "
+                   f"grid penalty must be 0 (M1 rule).")
+    return out
 
 
 # --------------------------------------------------------------------------- pre-fill
@@ -179,64 +209,229 @@ def _results_small() -> pd.DataFrame:
     return res.merge(races, on="raceId")
 
 
-def _defaults() -> dict[str, float]:
-    lt = lime_train()
-    d = {f: float(lt[f].median()) for f in features()}
-    d["field_size"] = float(meta()["field_default"])
-    return d
+@lru_cache(maxsize=1)
+def _hist() -> pd.DataFrame:
+    """The M1 lookup sorted by date: one row per car that actually started (M1 rules D2/D3 already applied)."""
+    h = lookup().copy()
+    h["date"] = pd.to_datetime(h["date"])
+    return h.sort_values(["date", "raceId"]).reset_index(drop=True)
 
 
-def prefill(driver_id: Optional[int], race_id: Optional[int], supplied: dict | None = None) -> dict:
-    """-> {"values": {feature: value}, "source": {feature: "user"|"data"|"default"}, "row": lookup row | None,
-           "constructor_id", "race_date"}.  Features the user did not supply are flagged for the gray style."""
-    supplied = supplied or {}
+@lru_cache(maxsize=1)
+def _standings():
+    """Official standings tables (data/), as M1 used them. Not in the graph: summing graph points would
+    leave out sprints and other adjustments. -> (driver standings, constructor standings, races)."""
+    races = pd.read_csv(DATA_DIR / "races.csv", usecols=["raceId", "year", "round", "date"])
+    races["date"] = pd.to_datetime(races["date"])
+    ds = pd.read_csv(DATA_DIR / "driver_standings.csv", usecols=["raceId", "driverId", "points", "position"])
+    cs = pd.read_csv(DATA_DIR / "constructor_standings.csv", usecols=["raceId", "constructorId", "position"])
+    return ds, cs, races
+
+
+def _latest_race_counts() -> tuple[int, int]:
+    """(cars that started, teams) in the latest race of the data."""
+    h = _hist()
+    last = h[h.raceId == h.iloc[-1]["raceId"]]
+    return len(last), int(last.constructorId.nunique())
+
+
+def estimate_from_history(driver_id: int, constructor_id: int | None, race_date, year: int,
+                          rnd: int | None) -> tuple[dict, dict, int | None]:
+    """Step 1 for a race that is NOT in the lookup (in practice 2025+): the pre-race features computed with
+    the M1 definitions from the lookup's own rows (checked against the lookup: starts, driver and team
+    last-5 podium rates and their flags match 100%) and from the official standings tables.
+    Returns ({feature: value}, {feature: note}, constructor_id). A feature left out is filled by the M1 rules."""
+    h = _hist()
+    when = pd.Timestamp(race_date) if race_date is not None else h["date"].max() + pd.Timedelta(days=1)
+    v, note = {}, {}
+    drv = h[(h.driverId == driver_id) & (h.date < when)]
+    if constructor_id is None and len(drv):
+        constructor_id = int(drv.iloc[-1]["constructorId"])
+    v["drv_starts_before"] = float(len(drv))                       # races the driver actually started
+    note["drv_starts_before"] = "starts in the data before the race"
+    win = drv[drv.year >= year - 1].tail(5)                        # last 5 starts, current or previous season
+    if len(win):
+        v["drv_podium_last5"] = float(win["podium"].mean())
+        v["drv_no_recent_history"] = 0.0
+        last = drv.iloc[-1]                                        # fiddly to recompute: latest lookup value
+        v["teammate_gap_last5"] = float(last["teammate_gap_last5"])
+        v["teammate_gap_missing"] = float(last["teammate_gap_missing"])
+        note["teammate_gap_last5"] = note["teammate_gap_missing"] = "latest value in the data"
+    if constructor_id is not None:
+        team = h[(h.constructorId == constructor_id) & (h.date < when) & (h.year >= year - 1)]
+        per_race = team.groupby("raceId").agg(d=("date", "first"), share=("podium", "mean")).sort_values("d").tail(5)
+        if len(per_race):
+            v["team_podium_rate_last5"] = float(per_race["share"].mean())   # mean share of its cars on the podium
+            v["team_no_recent_history"] = 0.0
+            # "mechanical" is M1's own status mapping (D9): take the latest lookup value for the team
+            v["team_mech_dnf_rate_last5"] = float(team.iloc[-1]["team_mech_dnf_rate_last5"])
+            note["team_mech_dnf_rate_last5"] = "latest value in the data"
+    # standings: official tables after the previous round of the SAME season (M1 standings are same-season
+    # only); a season opener has no standing (true value). For a race whose round is unknown (2025+) there is
+    # no same-season table: nothing is set here, so the M1 rules give "no standing yet" unless the user types
+    # the championship position. Last season's final table is never used (different meaning).
+    ds, cs, races = _standings()
+    if rnd == 1:
+        v["no_standing_yet"] = 1.0
+    elif rnd is not None:
+        prev = races[(races.year == year) & (races["round"] == rnd - 1)]
+        note_txt = "standings after the previous round"
+        if len(prev):
+            pid = int(prev.iloc[0]["raceId"])
+            d = ds[(ds.raceId == pid) & (ds.driverId == driver_id)]
+            lead = ds.loc[ds.raceId == pid, "points"].max()
+            if len(d):
+                v["drv_champ_rank_before"] = float(d.iloc[0]["position"])
+                v["drv_points_share_before"] = float(d.iloc[0]["points"] / lead) if lead > 0 else 0.0
+                v["no_standing_yet"] = 0.0
+                note["drv_champ_rank_before"] = note["drv_points_share_before"] = note_txt
+            c = cs[(cs.raceId == pid) & (cs.constructorId == constructor_id)]
+            if len(c):
+                v["team_champ_rank_before"] = float(c.iloc[0]["position"])
+                note["team_champ_rank_before"] = note_txt
+    return v, note, constructor_id
+
+
+def _missing(vals: dict, f: str) -> bool:
+    v = vals.get(f)
+    return v is None or (isinstance(v, float) and math.isnan(v))
+
+
+QUALI_FROM_USER = ("grid", "quali_position")       # only the user knows them for a race outside the data
+
+
+def apply_m1_fill_rules(vals: dict, source: dict, year: int | None, n_teams: int | None = None) -> None:
+    """Step 2 of the order: the Milestone 1 predict_podium() fill rules, run on whatever is still missing.
+    Each default is set together with its matching flag. The rules were checked against
+    artifacts/feature_lookup.parquet (built by the M1 pipeline): every flagged row follows them.
+    q1_gap_pct is left blank for the pipeline's GapImputer, as in M1. grid / quali_position get no default:
+    if neither is known the form asks the user (validate() refuses a blank).
+    A value the user typed is never overwritten; a value implied by a flag overrides data/estimates."""
+    def put(f, v):                                   # fill only if still missing
+        if _missing(vals, f):
+            vals[f], source[f] = float(v), "default"
+
+    def force(f, v):                                 # value implied by a flag
+        if source.get(f) != "user" and (_missing(vals, f) or vals[f] != float(v)):
+            vals[f], source[f] = float(v), "default"
+
+    year = year or int(lookup()["year"].max())
+    field_latest, teams_latest = _latest_race_counts()
+    # context
+    put("era_index", era_for_year(year))
+    put("is_season_opener", 0)
+    # grid
+    put("field_size", field_latest)
+    put("pit_lane_start", 0)
+    # qualifying (one known slot gives the other: no penalty assumed)
+    # DIFFERENCE FROM M1 (documented in the report): M1's predict_podium() sets has_quali = 0 whenever the
+    # qualifying position is copied from the grid. We keep has_quali = 1 from 1994 on: every modern training
+    # row has qualifying data, so has_quali = 0 in 2025 would look like a 1950s row to the model.
+    put("has_quali", 1 if year >= 1994 else 0)
+    if _missing(vals, "grid") and not _missing(vals, "quali_position"):
+        put("grid", vals["quali_position"] + (0 if _missing(vals, "grid_penalty") else vals["grid_penalty"]))
+    if _missing(vals, "quali_position") and not _missing(vals, "grid"):
+        put("quali_position", vals["grid"])
+    if not _missing(vals, "grid"):
+        if vals["has_quali"] == 0:
+            force("quali_position", vals["grid"])
+            force("grid_penalty", 0)
+            vals["q1_gap_pct"] = float("nan")
+        put("grid_penalty", max(0.0, vals["grid"] - vals["quali_position"]))
+    # driver form
+    if vals["is_season_opener"] == 1:
+        force("no_standing_yet", 1)
+    put("no_standing_yet", 1 if _missing(vals, "drv_champ_rank_before") else 0)
+    if vals["no_standing_yet"] == 1:
+        force("drv_champ_rank_before", vals["field_size"])
+        force("drv_points_share_before", 0)
+    put("drv_starts_before", 0)
+    put("drv_no_recent_history", 1 if _missing(vals, "drv_podium_last5") else 0)
+    if vals["drv_no_recent_history"] == 1:
+        force("drv_podium_last5", 0)
+        force("teammate_gap_missing", 1)
+    put("teammate_gap_missing", 1 if _missing(vals, "teammate_gap_last5") else 0)
+    if vals["teammate_gap_missing"] == 1:
+        force("teammate_gap_last5", 0)
+    put("drv_podium_last5", 0)
+    # team form
+    put("team_no_recent_history", 1 if _missing(vals, "team_podium_rate_last5") else 0)
+    if vals["team_no_recent_history"] == 1:
+        force("team_podium_rate_last5", 0)
+        force("team_mech_dnf_rate_last5", 0)
+    if vals["is_season_opener"] == 1:                        # M1: no team standing at an opener either
+        force("team_champ_rank_before", n_teams or teams_latest)
+    put("team_champ_rank_before", n_teams or teams_latest)   # no team standing: number of teams (M1)
+    put("team_podium_rate_last5", 0)
+    put("team_mech_dnf_rate_last5", 0)
+
+
+def prefill(driver_id: Optional[int], race_id: Optional[int], supplied: dict | None = None,
+            season: int | None = None) -> dict:
+    """-> {"values", "source": {feature: "user"|"data"|"estimate"|"derived"|"default"}, "notes", "row",
+           "constructor_id", "race_date", "ask_user": [features the user must still give]}.
+
+    Order (same as M1):
+      1) collect values: given by the user; looked up (race in feature_lookup.parquet: all 21 values exactly as
+         M1 computed them, nothing recomputed; a what-if replaces only what the user gives, e.g. the grid, and
+         the grid penalty follows); or estimated from history (race not in the data, i.e. 2025+);
+      2) apply_m1_fill_rules() on whatever is still missing (default + matching flag);
+      3) q1_gap_pct may stay blank: the saved pipeline's GapImputer fills it;
+      4) predict() calls predict_proba."""
+    supplied = {k: v for k, v in (supplied or {}).items() if v is not None}
     g = load_gazetteer()
     fl = lookup()
-    vals, source = _defaults(), {f: "default" for f in features()}
-    row, constructor_id, race_date = None, None, None
+    vals = {f: float("nan") for f in features()}
+    source = {f: "default" for f in features()}
+    notes: dict[str, str] = {}
+    row, constructor_id, race_date, year, rnd, n_teams = None, None, None, season, None, None
+    # ---- 1) collect
     if race_id is not None and race_id in g.races:
         race = g.races[race_id]
-        race_date = race["date"]
-        vals["era_index"] = era_for_year(race["year"])
-        vals["is_season_opener"] = 1.0 if race["round"] == 1 else 0.0
+        race_date, year, rnd = race["date"], race["year"], race["round"]
+        vals["era_index"] = era_for_year(year)
+        vals["is_season_opener"] = 1.0 if rnd == 1 else 0.0
         source["era_index"] = source["is_season_opener"] = "data"
+        in_race = fl[fl.raceId == race_id]
+        if len(in_race):                             # race in the data: its real field
+            vals["field_size"], source["field_size"] = float(len(in_race)), "data"
+            n_teams = int(in_race.constructorId.nunique())
+    elif year is not None:
+        vals["era_index"], source["era_index"] = era_for_year(year), "data"
     if driver_id is not None:
         rows = fl[(fl.driverId == driver_id) & (fl.raceId == race_id)] if race_id is not None else fl.iloc[0:0]
-        if len(rows):
+        if len(rows):                                # looked up: M1's own values, nothing recomputed
             row = rows.iloc[0]
             for f in features():
-                v = row[f]
-                vals[f] = float(v) if pd.notna(v) else float("nan")
+                vals[f] = float(row[f]) if pd.notna(row[f]) else float("nan")
                 source[f] = "data"
             constructor_id = int(row["constructorId"])
-        else:
-            # race not in the lookup (or no race given): carry the driver's most recent form forward
-            hist = fl[fl.driverId == driver_id]
-            if race_date is not None:
-                hist = hist[hist.date < pd.Timestamp(race_date)]
-            if len(hist):
-                last = hist.sort_values("date").iloc[-1]
-                for f in meta()["feature_groups"]["driver_form"] + meta()["feature_groups"]["team_form"]:
-                    vals[f] = float(last[f]) if pd.notna(last[f]) else vals[f]
-                    source[f] = "data"
-                vals["drv_starts_before"] = float(last["drv_starts_before"]) + 1
-                constructor_id = int(last["constructorId"])
-    for f, v in supplied.items():
+        else:                                        # estimated from history with the M1 definitions
+            if race_id is not None:                  # race in the data but the driver did not start it
+                rs = _results_small()
+                hit = rs[(rs.raceId == race_id) & (rs.driverId == driver_id)]
+                constructor_id = int(hit.iloc[0]["constructorId"]) if len(hit) else None
+            est, notes, constructor_id = estimate_from_history(driver_id, constructor_id, race_date,
+                                                               year or int(fl["year"].max()) + 1, rnd)
+            for f, v in est.items():
+                vals[f], source[f] = v, "estimate"
+    for f, v in supplied.items():                    # given by the user
         if f in vals:
-            vals[f] = float(v)
-            source[f] = "user"
-    if "quali_position" in supplied and "grid" not in supplied and source["grid"] != "user":
-        vals["grid"] = float(supplied["quali_position"]) + vals.get("grid_penalty", 0)
-    if "grid" in supplied and "quali_position" not in supplied and source["quali_position"] == "default":
-        vals["quali_position"] = float(supplied["grid"])
-    if "grid" in supplied or "quali_position" in supplied:
-        vals["grid_penalty"] = max(0.0, vals["grid"] - vals["quali_position"])
-    if source["has_quali"] == "default":
-        year = g.races[race_id]["year"] if race_id in g.races else 2024
-        vals["has_quali"] = 1.0 if year >= 1994 else 0.0
-    if source["q1_gap_pct"] == "default" or vals["has_quali"] == 0:
-        vals["q1_gap_pct"] = float("nan")          # let the M1 imputer estimate it from the qualifying position
+            vals[f], source[f] = float(v), "user"
+    if "quali_position" in supplied and "grid" not in supplied:
+        # "qualified P5": grid = qualifying slot + the known penalty (0 if none is known)
+        vals["grid"] = vals["quali_position"] + (0.0 if _missing(vals, "grid_penalty") else vals["grid_penalty"])
+        source["grid"] = "derived"
+    if ("grid" in supplied or "quali_position" in supplied) and "grid_penalty" not in supplied:
+        vals["grid_penalty"] = float("nan")          # re-derived below: max(0, grid - qualifying position)
+    # ---- 2) M1 fill rules on what is still missing; 3) q1_gap_pct may stay blank for the GapImputer
+    apply_m1_fill_rules(vals, source, year, n_teams)
+    if ("grid" in supplied or "quali_position" in supplied) and source["grid_penalty"] == "default":
+        source["grid_penalty"] = "derived"           # follows the user's slot, not a default
     vals["_q1_gap_unknown"] = bool(math.isnan(vals["q1_gap_pct"]))
+    if "grid" in supplied and "quali_position" not in supplied and source["quali_position"] == "default":
+        source["quali_position"] = "derived"         # = the grid slot the user gave (no penalty known)
+    ask = [f for f in QUALI_FROM_USER if _missing(vals, f)]
     if constructor_id is None and driver_id is not None:
         rs = _results_small()
         rs = rs[rs.driverId == driver_id]
@@ -244,7 +439,30 @@ def prefill(driver_id: Optional[int], race_id: Optional[int], supplied: dict | N
             rs = rs[rs.date < race_date]
         if len(rs):
             constructor_id = int(rs.sort_values("date").iloc[-1]["constructorId"])
-    return {"values": vals, "source": source, "row": row, "constructor_id": constructor_id, "race_date": race_date}
+    return {"values": vals, "source": source, "notes": notes, "row": row, "constructor_id": constructor_id,
+            "race_date": race_date, "ask_user": ask}
+
+
+def complete(values: dict, source: dict, race_id: int | None = None, season: int | None = None) -> dict:
+    """The form's submit: blanks -> missing, then the M1 fill rules on what is still missing (same step 2 as
+    prefill). If the user changed the grid or qualifying slot, the grid penalty follows (M1 rule)."""
+    vals = {f: (float("nan") if values.get(f) is None else float(values[f])) for f in features()}
+    vals["_q1_gap_unknown"] = values.get("_q1_gap_unknown", math.isnan(vals["q1_gap_pct"]))
+    src = dict(source)
+    if "user" in (src.get("grid"), src.get("quali_position")) and src.get("grid_penalty") != "user":
+        vals["grid_penalty"] = float("nan")
+    if "user" in (src.get("drv_champ_rank_before"), src.get("drv_points_share_before")) \
+            and src.get("no_standing_yet") != "user":
+        vals["no_standing_yet"] = 0.0                # the user gave a championship position: a standing exists
+        src["no_standing_yet"] = "derived"
+        if src.get("drv_points_share_before") != "user" and src.get("drv_points_share_before") == "default":
+            vals["drv_points_share_before"] = float("nan")   # unknown: user is asked for it by validate()
+    g = load_gazetteer()
+    year = g.races[race_id]["year"] if race_id in g.races else season
+    in_race = lookup()[lookup().raceId == race_id] if race_id is not None else lookup().iloc[0:0]
+    apply_m1_fill_rules(vals, src, year, int(in_race.constructorId.nunique()) if len(in_race) else None)
+    vals["_q1_gap_unknown"] = bool(math.isnan(vals["q1_gap_pct"]))
+    return vals
 
 
 # --------------------------------------------------------------------------- predict + explain
@@ -269,7 +487,7 @@ def lime_contributions(values: dict, num_features: int = 8) -> list[tuple[str, f
     ex = LimeTabularExplainer(lt.values, feature_names=features(), class_names=["no podium", "podium"],
                               discretize_continuous=True, random_state=meta().get("seed", 42), mode="classification")
     fn = lambda arr: pipeline().predict_proba(pd.DataFrame(arr, columns=features()))
-    row = _frame(values).fillna(lt.median()).values[0]
+    row = pipeline()[0].transform(_frame(values)).values[0]     # blank Q1 gap filled by the M1 GapImputer
     exp = ex.explain_instance(row, fn, num_features=num_features, labels=(1,))
     return [(name, float(w)) for name, w in exp.as_list(label=1)]
 

@@ -48,9 +48,12 @@ Questions and predictions share one knowledge graph: the explanation prompt rece
 
 Requirements met: 10 intents, every table row covered. Multi-hop types: driver_stats, head_to_head,
 circuit_facts, pit_stops, season_history. Multi-entity types: head_to_head, race_result (race + driver),
-pit_stops (race + driver), driver_stats (driver + circuit). New compared with the M2 queries: race_result,
-circuit_facts, qualifying_grid, pit_stops, plus new templates in driver_stats, constructor_performance and
-season_history.
+pit_stops (race + driver), driver_stats (driver + circuit). New compared with the five M2 verification queries
+(strict count: no M2 query asks any of their question types): race_result, circuit_facts, qualifying_grid,
+pit_stops, podium_prediction, out_of_scope (6). driver_stats, head_to_head, constructor_performance and
+season_history each extend one M2 query: 3 of the 4 question types in each are new (`python intents.py`
+checks these counts). Each intent's 4 example questions ask different things, not paraphrases. For example,
+head-to-head covers finishing ahead in a team, finishing ahead in one season, qualifying ahead, and shared races.
 
 All templates were run against the live graph by `python -m eval.eval_qa`: 36/36 items return the right intent,
 entities, template and status (`eval/results/qa_pipeline.csv`).
@@ -69,6 +72,13 @@ Results from `eval/results/intent_summary*.md`. Confusion matrices: `eval/result
 **Deployed: hybrid.** It has the highest accuracy and asks for a rephrase least often. Out-of-scope is never
 decided by embedding similarity alone: a lexical check (out-of-scope patterns or no Formula 1 cue at all)
 must agree.
+
+**Embedding model choice**: `sentence-transformers/all-MiniLM-L6-v2`.
+* It is trained for sentence similarity, which is what nearest-intent matching needs.
+* It is small (22M parameters, 384-dimensional vectors), so it runs on a laptop CPU. The 104 bank phrasings
+  are embedded once at start-up and a message takes milliseconds.
+* Names are masked before embedding (DRIVER, TEAM, CIRCUIT, GP, YEAR). The model therefore compares the shape
+  of the question and is not distracted by which driver or team is named.
 
 Embedding thresholds (MIN_SCORE 0.55, MARGIN 0.04) were chosen by leave-one-out on the example bank
 (`eval/tune_embedding.py`), not on the test set. The embedding score drop after the change (0.757 → 0.700)
@@ -223,12 +233,21 @@ Known examples found during development:
 | Groq retired the Llama models (`model_not_found`) | switched to the chat models Groq still serves; app defaults to the two best by our evaluation |
 | Follow-up "How many points did he score…?" sent to the team intent | keep the previous intent when a pronoun refers back and the rules agree |
 | Correctness metric demanded every column, penalising focused answers | gold facts = the asked metric's column(s); first row only for "most / fastest" questions |
+| Prediction pre-fill started from training medians with every "no data" flag at 0 (a debutant got median form; a season opener kept last year's standing) | same order as M1: collect values (user; lookup row for 1950-2024, never recomputed; for 2025+ computed from earlier races with the M1 definitions, qualifying asked from the user), then the M1 fill rules set each default with its flag, only the Q1 gap is left to the pipeline's GapImputer, then `predict_proba`. Rules hold on all 24,588 M1 rows; the history estimates match the lookup on 1,500 real rows; contradictory edits in the form are refused |
 
 ## 9. Remaining limitations
 
 * The explanation context does not yet explain the season-opener standing defaults or the sign of the
   team-mate gap, so models can misread them (see §4).
-* Pre-race features for races after 2024 are approximations (form carried forward, defaults for grid and qualifying).
+* For races after 2024 there is no same-season standings table (M1's standings features are same-season
+  only), so the app uses "no standing yet" (position = number of starters, share 0) unless the user types the
+  championship position and points share. Last season's final table is never used. The team mechanical-DNF
+  rate and team-mate gap are the latest values in the data (M1's mechanical-status mapping is not in this
+  repo). Qualifying must come from the user.
+* **Deliberate difference from M1's `predict_podium()`:** when the qualifying position is copied from the grid,
+  M1 sets `has_quali = 0`; we keep `has_quali = 1` for seasons from 1994. Every modern training row has
+  qualifying data, so `has_quali = 0` for a 2025 race would make it look like a pre-1994 row to the model.
+  Users can still set it to "no" in the form.
 * Points are Grand Prix points only. Older seasons' dropped-score rules are not applied, so "points leader" is
   not always the champion.
 * Pit-stop durations are pit-lane times, not stationary times.

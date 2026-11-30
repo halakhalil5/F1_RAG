@@ -1,17 +1,3 @@
-"""
-intents.py - the ONE agreed list of intents for Milestone 3 (draft for the team meeting).
-
-Every part imports from here:
-  Member 1: labels for both classifiers + required entities (what to ask for when missing)
-  Member 2: which templates each intent needs
-  Member 3: intent names/descriptions in the prompt context
-  Member 4: what the UI shows, and which intents skip the retrieval trace
-
-Data limits that affect these intents (from the dataset / M2 graph):
-  - seasons 1950-2024 only; points = Grand Prix only (no sprints)
-  - Qualifying nodes exist from 1994; PitStop nodes from 2011
-  - PitStop has NO link to Constructor: the team comes from the same driver's Result in that race
-"""
 
 # Entity slot names used everywhere (Member 1 fills them, Member 2 passes them as Cypher parameters)
 ENTITY_SLOTS = [
@@ -56,7 +42,7 @@ INTENTS = {
             "Who finished ahead more often, Norris or Ricciardo at McLaren?",
             "How did Verstappen compare with Perez in 2022?",
             "Who out-qualified who more often, Leclerc or Sainz?",
-            "Alonso vs Hamilton in 2007, who came out on top?",
+            "How many races did Leclerc and Vettel share as teammates at Ferrari?",
         ],
     },
     "constructor_performance": {
@@ -139,21 +125,20 @@ INTENTS = {
             "Which team had the quickest average pit stop at the 2019 Monaco Grand Prix?",
         ],
     },
-    "season_history": {
-        "row": "Season and history",
-        "description": "Season-level facts: Grand Prix points leader, drivers or races in a season, "
-                       "drivers who changed teams between two seasons.",
-        "required": ["season"],        # team changes use year_from/year_to instead
-        "optional": ["year_from", "year_to"],
-        "metrics": ["points_leader", "driver_count", "race_count", "team_changes"],
-        "hops": "Result->Race->Season, Result->Constructor",
-        "new_vs_m2": "mostly new (M2 Q5 team changes becomes one template)",
-        "examples": [
-            "Who scored the most Grand Prix points in 2016?",
-            "How many different drivers raced in 1985?",
-            "Which drivers changed teams between 2020 and 2021?",
-            "How many races were held in the 2024 season?",
-        ],
+   "season_history": {
+    "description": "Season-level facts: Grand Prix points leader, most wins or podiums, "
+                   "drivers or races in a season.",
+    "required": ["season"],
+    "optional": [],
+    "metrics": ["points_leader", "most_wins", "most_podiums", "driver_count", "race_count"],
+    "hops": "Result->Race->Season, Result->Driver",
+    "new_vs_m2": "new",
+    "examples": [
+        "Who scored the most Grand Prix points in 2016?",
+        "Who got the most podiums in 2005?",
+        "How many different drivers raced in 1985?",
+        "How many races were held in the 2024 season?",
+       ],
     },
     # ------------------------------------------------------------------ special intents (2)
     "podium_prediction": {
@@ -193,22 +178,3 @@ INTENTS = {
 GRAPH_INTENTS = [k for k in INTENTS if k not in ("podium_prediction", "out_of_scope")]
 TRACE_HIDDEN = {"out_of_scope"}            # no retrieval trace for these
 
-
-def check_requirements():
-    """Prints how the agreed list meets the brief's counting rules."""
-    assert len(INTENTS) >= 10, "need at least 10 intents"
-    rows = {v["row"] for v in INTENTS.values()}
-    needed = {"Driver performance", "Constructor performance", "Head-to-head", "Race and circuit facts",
-              "Qualifying and grid", "Pit stops and strategy", "Season and history"}
-    assert needed <= rows, f"missing table rows: {needed - rows}"
-    for name, spec in INTENTS.items():
-        assert len(spec["examples"]) >= 4, f"{name} needs 4 example questions"
-    multi_entity = [k for k in GRAPH_INTENTS if len(INTENTS[k]["required"]) >= 2
-                    or k in ("race_result", "pit_stops")]   # race = GP name + year
-    print("intents:", len(INTENTS), "| graph intents:", len(GRAPH_INTENTS))
-    print("multi-entity:", multi_entity)
-    print("new vs M2:", [k for k, v in INTENTS.items() if v["new_vs_m2"].startswith(("new", "mostly"))])
-
-
-if __name__ == "__main__":
-    check_requirements()

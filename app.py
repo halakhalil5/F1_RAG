@@ -62,8 +62,12 @@ session: Session = ss.session
 MODELS = llm_models()
 
 
-def load_prefill(driver_id, race_id, supplied=None, driver=None, race=None):
-    pf = P.prefill(driver_id, race_id, supplied or {})
+SOURCE_LABEL = {"user": "you", "data": "M1 feature row of this race", "estimate": "computed from earlier races",
+                "derived": "follows the grid/qualifying slot you gave", "default": "M1 default"}
+
+
+def load_prefill(driver_id, race_id, supplied=None, driver=None, race=None, season=None):
+    pf = P.prefill(driver_id, race_id, supplied or {}, season)
     for f in P.features():
         v = pf["values"][f]
         ss[f"f_{f}"] = None if (isinstance(v, float) and math.isnan(v)) else (int(v) if P.feature_info()[f].kind
@@ -71,7 +75,8 @@ def load_prefill(driver_id, race_id, supplied=None, driver=None, race=None):
     ss["f_q1_unknown"] = bool(pf["values"].get("_q1_gap_unknown"))
     ss.pred_source = pf["source"]
     ss.pred_meta = {"driver": driver or "manual input", "race": race or "manual input", "driver_id": driver_id,
-                    "race_id": race_id, "constructor_id": pf["constructor_id"]}
+                    "race_id": race_id, "constructor_id": pf["constructor_id"], "season": season,
+                    "ask_user": pf["ask_user"], "notes": pf["notes"]}
     ss.pred_result = None
 
 
@@ -213,7 +218,8 @@ if ss.view == "Chat":
             render_turn(turn, len(session.turns) - 1)
         if turn.status == "prediction" and session.prediction_request:
             req = session.prediction_request
-            load_prefill(req["driver_id"], req["race_id"], req["supplied"], req["driver"], req["race"])
+            load_prefill(req["driver_id"], req["race_id"], req["supplied"], req["driver"], req["race"],
+                         req.get("season"))
             session.prediction_request = None
             ss["_goto"] = "Prediction"
         st.rerun()
@@ -242,6 +248,16 @@ else:
             st.rerun()
     meta = ss.pred_meta
     st.markdown(f"**Driver:** {meta['driver']}  -  **Race:** {meta['race']}")
+    if meta.get("ask_user"):
+        if meta.get("season"):
+            st.info("This race is not in the data, so its qualifying is unknown: enter the starting grid slot "
+                    "(and the qualifying position if different). The Q1 gap can stay unknown. There is no 2025 "
+                    "standings table, so the driver counts as having no standing yet: enter the championship "
+                    "position and points share if you know them. Everything else was computed from the "
+                    "driver's and team's races before it.", icon=":material/edit:")
+        else:
+            st.info("Load a real race above, or enter at least the starting grid slot. Values you leave out get "
+                    "the Milestone 1 defaults; the Q1 gap can stay unknown.", icon=":material/edit:")
     info = P.feature_info()
     groups = P.meta()["feature_groups"]
     titles = {"grid": "Grid", "qualifying": "Qualifying", "driver_form": "Driver form before the race",
@@ -256,7 +272,8 @@ else:
                 label = fi.label + (f" ({fi.unit})" if fi.unit and fi.kind != "binary" else "")
                 label = label if src == "user" else f":gray[{label}]"
                 help_ = (f"{fi.help} Valid range {fi.lo:g}-{fi.hi:g}; typical {fi.typical[0]:g}-{fi.typical[1]:g}. "
-                         f"Source: {'you' if src == 'user' else 'data before the race' if src == 'data' else 'default'}.")
+                         f"Source: {SOURCE_LABEL.get(src, 'M1 default')}"
+                         + (f" ({meta['notes'][f]})" if f in meta.get("notes", {}) else "") + ".")
                 col = cols[i % 4]
                 if fi.kind == "binary":
                     col.selectbox(label, [0, 1], format_func=lambda x: "Yes" if x else "No", key=f"f_{f}", help=help_)
@@ -273,15 +290,21 @@ else:
 
     if submitted:
         values = {f: ss.get(f"f_{f}") for f in P.features()}
-        if ss.get("f_q1_unknown"):
-            values["q1_gap_pct"] = float("nan")
+        if ss.get("f_q1_unknown") or values["q1_gap_pct"] is None:
+            values["q1_gap_pct"] = float("nan")              # blank Q1 gap: the M1 GapImputer fills it
             values["_q1_gap_unknown"] = True
         # anything the user changed is now "user" (no longer gray)
-        prev = P.prefill(meta["driver_id"], meta["race_id"])["values"] if meta["race_id"] else {}
+        prev = P.prefill(meta["driver_id"], meta["race_id"], {}, meta.get("season"))["values"] \
+            if meta["race_id"] or meta.get("season") else {}
         for f in P.features():
-            if prev and values[f] is not None and prev.get(f) == prev.get(f) and prev.get(f) is not None \
-                    and float(values[f]) != float(prev[f]):
+            was = prev.get(f) if prev else None
+            blank_before = was is None or (isinstance(was, float) and math.isnan(was))
+            if prev and values[f] is not None and f != "q1_gap_pct" and \
+                    (blank_before or float(values[f]) != float(was)):
                 ss.pred_source[f] = "user"
+        # step 2 again: the M1 fill rules complete whatever the form still leaves blank (e.g. the qualifying
+        # slot and grid penalty after the user typed only a grid slot for a 2025 race)
+        values = P.complete(values, ss.pred_source, meta["race_id"], meta.get("season"))
         errors = P.validate(values)
         if errors:
             ss.pred_result = None

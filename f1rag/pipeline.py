@@ -131,7 +131,12 @@ class Session:
         if it.intent == "podium_prediction":
             self.prediction_request = {"driver_id": ents.values.get("driver"), "race_id": ents.values.get("race"),
                                        "driver": ents.names.get("driver"), "race": ents.names.get("race"),
-                                       "supplied": dict(ents.values.get("features", {}))}
+                                       "supplied": dict(ents.values.get("features", {})),
+                                       "season": ents.values.get("season")}
+            if "race" not in ents.names and ents.values.get("season"):   # race outside the data (2025+)
+                gp = ents.values.get("gp")
+                label = (f"{gp.title()} Grand Prix " if gp else "") + f"{ents.values['season']} (not in the data)"
+                self.prediction_request["race"] = label
             where = f" at the {ents.names['race']}" if "race" in ents.names else ""
             return Turn(message=message, intent=it, entities=ents, status="prediction",
                         note=f"Opening the prediction view for {ents.names.get('driver', 'this driver')}{where}. "

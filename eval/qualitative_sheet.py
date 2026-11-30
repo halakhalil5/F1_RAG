@@ -44,7 +44,13 @@ def main():
                 t = s.process(q, [model])
                 if t.status == "prediction" and s.prediction_request:
                     req = s.prediction_request
-                    pf = P.prefill(req["driver_id"], req["race_id"], req["supplied"])
+                    pf = P.prefill(req["driver_id"], req["race_id"], req["supplied"], req.get("season"))
+                    if pf["ask_user"]:      # race outside the data and no grid given: the app asks the user
+                        rows.append({"intent": intent, "question": q, "model": model, "status": "needs_grid",
+                                     "answer": "Prediction view opened: the user must enter the grid slot.",
+                                     "rater1_fluency": "", "rater2_fluency": "", "causal_flag_suggested": 0,
+                                     "causal_flag": "", "notes": ""})
+                        continue
                     p = P.predict(pf["values"], req["driver"] or "?", req["race"] or "?",
                                   [f for f, src in pf["source"].items() if src != "user"],
                                   req["driver_id"], req["race_id"], pf["constructor_id"])
