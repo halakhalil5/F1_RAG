@@ -189,12 +189,22 @@ def _years_set(t: dict) -> set[int] | None:
 
 
 # --------------------------------------------------------------------------- prediction extras
+_WHAT_IF = re.compile(r"\bwhat if\b|\bwhat would\b|\bsuppose\b|\bimagine\b|\bhypothetical|\bwould (he|she|they)\b"
+                      r"|\bif (he|she|they|[a-z]+) (had )?(start|qualif|got pole|took pole)")
+
+
+def is_what_if(message: str) -> bool:
+    """A hypothetical prediction ("What if Norris started P1 at Miami 2024?"): the app fills what is still
+    unknown with defaults instead of asking the user for it."""
+    return bool(_WHAT_IF.search(message.lower()))
+
+
 def parse_prediction_features(message: str) -> dict[str, float]:
     low = message.lower()
     out: dict[str, float] = {}
     if re.search(r"\b(from|on|starting( from| on)?) pole\b", low):
         out["grid"] = 1
-    m = re.search(r"\b(?:start(?:s|ing)?|from|grid(?: position| slot)?)\s+(?:from\s+|on\s+)?(?:p|position\s*)?"
+    m = re.search(r"\b(?:start(?:s|ed|ing)?|from|grid(?: position| slot)?)\s+(?:from\s+|on\s+)?(?:p|position\s*)?"
                   r"(\d{1,2})(?:st|nd|rd|th)?\b", low)
     if m:
         out["grid"] = int(m.group(1))
@@ -221,7 +231,9 @@ def _resolve_people(spans: list[Span], kind: str, years: set[int] | None, g: Gaz
             continue
         ids = sorted(s.ids)
         if len(ids) > 1 and years:
-            narrowed = [i for i in ids if active(i, years)]
+            # a season after the data (2025+ prediction): whoever raced in the latest season of the data
+            yrs = {min(y, DATA_YEARS[1]) for y in years}
+            narrowed = [i for i in ids if active(i, yrs)]
             ids = narrowed or ids
         if len(ids) > 1 and kind == "driver":
             # dominance rule: drop a namesake with under 10% of the leading candidate's starts

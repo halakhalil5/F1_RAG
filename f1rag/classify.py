@@ -50,7 +50,8 @@ OOS_RE = re.compile("|".join(f"(?:{p})" for p in OOS_PATTERNS), re.I)
 
 PREDICT_RE = re.compile(r"\bpredict\w*|forecast\b|\bchances?\b|probabilit\w*|\blikel(y|ihood)\b|\bodds\b|"
                         r"\b(going to|gonna|expected to)\b[^?]*\b(podium|top ?3|top three)|"
-                        r"\b(will|would|can|could)\b[^?]*\b(podium|top ?3|top three|finish (in )?the top)", re.I)
+                        r"\b(will|would|can|could)\b[^?]*\b(podium|top ?3|top three|finish (in )?the top)|"
+                        r"\b(what if|suppose|imagine)\b[^?]*\b(start\w*|qualif\w*|pole|grid|p\d{1,2})\b", re.I)
 
 # intent -> list of (pattern, weight)
 RULES: dict[str, list[tuple[str, float]]] = {

@@ -56,18 +56,25 @@ The podium model needs standings and recent form, which are **not** in the graph
 extended for them. The features come from the Milestone 1 feature pipeline, computed from the Milestone 1
 CSVs (`data/`) with the same leakage rules: only information known before the race (grid, qualifying,
 standings after the previous round, form over the previous 5 races). The export
-`artifacts/feature_lookup.parquet` holds one row per (race, driver) for 1950-2024. For a race outside the
-lookup the app does not recompute anything: all 21 values come from the lookup, and a what-if ("what if
-Norris started P1?") replaces only the grid (the grid penalty follows). For a race outside the data (2025+)
-the qualifying values (grid, qualifying position, pit-lane start, Q1 gap) are asked from the user; the rest is
-computed from the lookup rows and the official standings tables with the M1 definitions (starts, driver and
-team last-5 podium rates within the current or previous season, standings after the previous round, a
-season opener has no standing; checked to match the lookup exactly on 1,500 real rows). Standings are
-same-season only, as in M1: a 2025 race gets "no standing yet" unless the user enters the championship
-position; last season's table is never used. One deliberate difference from M1: `has_quali` stays 1 from
-1994 when the qualifying position is copied from the grid (M1 sets 0), so a 2025 row does not look like a
-pre-1994 row. The team mechanical
-DNF rate and the team-mate gap use the latest value in the data. The order is the same as
+`artifacts/feature_lookup.parquet` holds one row per (race, driver) for 1950-2024. Each feature is
+handled in one of three ways:
+* **Real row (race in the lookup):** nothing is recomputed or asked: all 21 values come from M1's row,
+  including the values M1 itself defaulted. A what-if on a real race ("What if Norris started P1 at Miami
+  2024?") replaces only what it names (the grid; the grid penalty follows).
+* **Race outside the data (2025+), normal prediction:** what can be fetched is computed from the lookup rows
+  and the official standings tables with the M1 definitions (starts, driver and team last-5 podium rates
+  within the current or previous season, standings after the previous round, a season opener has no
+  standing; checked to match the lookup exactly on 1,500 real rows). The important features that cannot be
+  fetched are **asked from the user**: grid and qualifying position, and the championship position and
+  points share (there is no same-season 2025 standings table, and last season's table is never used). They
+  are blank in the form; any the user leaves blank get the default (no standing yet; grid = the driver's
+  median of the last 5 grid slots, as M1 has no grid default) and the prediction still runs.
+* **What-if on a race outside the data** ("What if Verstappen starts from pole at Monaco 2025?"): nothing is
+  asked; every value not given or fetched gets its default at once, shown in gray so the user can change it.
+
+One deliberate difference from M1: `has_quali` stays 1 from 1994 when the qualifying position is copied from
+the grid (M1 sets 0), so a 2025 row does not look like a pre-1994 row. The team mechanical DNF rate and the
+team-mate gap use the latest value in the data. The order is the same as
 in M1: (1) collect values - given by the user, looked up, or estimated from history; (2) run the M1
 `predict_podium()` fill rules on whatever is still missing, which set each default together with its flag
 (no standing yet -> position = number of starters, share 0; no recent history -> rates 0 and team-mate gap

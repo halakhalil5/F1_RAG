@@ -298,14 +298,33 @@ def _missing(vals: dict, f: str) -> bool:
 
 
 QUALI_FROM_USER = ("grid", "quali_position")       # only the user knows them for a race outside the data
+# important features that cannot be fetched for a race outside the data: asked for, optional
+STANDING_FROM_USER = ("drv_champ_rank_before", "drv_points_share_before")
 
 
-def apply_m1_fill_rules(vals: dict, source: dict, year: int | None, n_teams: int | None = None) -> None:
+def grid_fallback(driver_id: int | None, race_date=None) -> tuple[float | None, str]:
+    """Default grid slot when the user cannot give one (M1 has no grid default): the median of the driver's
+    last 5 grid slots before the race; no history -> None (the middle of the field is used)."""
+    if driver_id is None:
+        return None, ""
+    h = _hist()
+    drv = h[h.driverId == driver_id]
+    if race_date is not None:
+        drv = drv[drv.date < pd.Timestamp(race_date)]
+    last = drv[drv.grid > 0].tail(5)
+    if not len(last):
+        return None, ""
+    return float(round(last.grid.median())), "default: median of the driver's last 5 grid slots"
+
+
+def apply_m1_fill_rules(vals: dict, source: dict, year: int | None, n_teams: int | None = None,
+                        grid_default: float | None = None, fill_grid: bool = False) -> None:
     """Step 2 of the order: the Milestone 1 predict_podium() fill rules, run on whatever is still missing.
     Each default is set together with its matching flag. The rules were checked against
     artifacts/feature_lookup.parquet (built by the M1 pipeline): every flagged row follows them.
-    q1_gap_pct is left blank for the pipeline's GapImputer, as in M1. grid / quali_position get no default:
-    if neither is known the form asks the user (validate() refuses a blank).
+    q1_gap_pct is left blank for the pipeline's GapImputer, as in M1. grid / quali_position get no M1 default; with
+    fill_grid=True (a what-if, or the user was asked and left it blank) the grid gets grid_default, else the
+    middle of the field.
     A value the user typed is never overwritten; a value implied by a flag overrides data/estimates."""
     def put(f, v):                                   # fill only if still missing
         if _missing(vals, f):
@@ -328,6 +347,9 @@ def apply_m1_fill_rules(vals: dict, source: dict, year: int | None, n_teams: int
     # qualifying position is copied from the grid. We keep has_quali = 1 from 1994 on: every modern training
     # row has qualifying data, so has_quali = 0 in 2025 would look like a 1950s row to the model.
     put("has_quali", 1 if year >= 1994 else 0)
+    if fill_grid and _missing(vals, "grid") and _missing(vals, "quali_position"):
+        # what-if, or the user was asked and could not give it: a default grid slot (not an M1 rule)
+        put("grid", grid_default if grid_default is not None else round(vals["field_size"] / 2))
     if _missing(vals, "grid") and not _missing(vals, "quali_position"):
         put("grid", vals["quali_position"] + (0 if _missing(vals, "grid_penalty") else vals["grid_penalty"]))
     if _missing(vals, "quali_position") and not _missing(vals, "grid"):
@@ -367,7 +389,7 @@ def apply_m1_fill_rules(vals: dict, source: dict, year: int | None, n_teams: int
 
 
 def prefill(driver_id: Optional[int], race_id: Optional[int], supplied: dict | None = None,
-            season: int | None = None) -> dict:
+            season: int | None = None, what_if: bool = False) -> dict:
     """-> {"values", "source": {feature: "user"|"data"|"estimate"|"derived"|"default"}, "notes", "row",
            "constructor_id", "race_date", "ask_user": [features the user must still give]}.
 
@@ -377,7 +399,14 @@ def prefill(driver_id: Optional[int], race_id: Optional[int], supplied: dict | N
          the grid penalty follows); or estimated from history (race not in the data, i.e. 2025+);
       2) apply_m1_fill_rules() on whatever is still missing (default + matching flag);
       3) q1_gap_pct may stay blank: the saved pipeline's GapImputer fills it;
-      4) predict() calls predict_proba."""
+      4) predict() calls predict_proba.
+    What is asked ("ask_user"), only when there is no M1 row for this driver and race:
+      * a normal prediction asks for the important features that cannot be fetched: grid / qualifying
+        position and, unless it is a season opener or computed from the same season, the championship position
+        and points share. They are left blank in the form; if the user leaves them blank the M1 defaults are
+        used (complete());
+      * a what-if asks nothing: everything still unknown gets its default at once (grid: grid_fallback()).
+    A real row (race in the data) asks nothing either: M1's values, a what-if replaces only what it names."""
     supplied = {k: v for k, v in (supplied or {}).items() if v is not None}
     g = load_gazetteer()
     fl = lookup()
@@ -425,13 +454,22 @@ def prefill(driver_id: Optional[int], race_id: Optional[int], supplied: dict | N
     if ("grid" in supplied or "quali_position" in supplied) and "grid_penalty" not in supplied:
         vals["grid_penalty"] = float("nan")          # re-derived below: max(0, grid - qualifying position)
     # ---- 2) M1 fill rules on what is still missing; 3) q1_gap_pct may stay blank for the GapImputer
-    apply_m1_fill_rules(vals, source, year, n_teams)
+    gdef, gnote = grid_fallback(driver_id, race_date)
+    apply_m1_fill_rules(vals, source, year, n_teams, gdef, fill_grid=what_if)
+    if what_if and source["grid"] == "default" and gnote:
+        notes["grid"] = gnote
     if ("grid" in supplied or "quali_position" in supplied) and source["grid_penalty"] == "default":
         source["grid_penalty"] = "derived"           # follows the user's slot, not a default
     vals["_q1_gap_unknown"] = bool(math.isnan(vals["q1_gap_pct"]))
     if "grid" in supplied and "quali_position" not in supplied and source["quali_position"] == "default":
         source["quali_position"] = "derived"         # = the grid slot the user gave (no penalty known)
-    ask = [f for f in QUALI_FROM_USER if _missing(vals, f)]
+    ask = []
+    if row is None and not what_if:
+        ask = [f for f in QUALI_FROM_USER if _missing(vals, f)]
+        if vals["is_season_opener"] != 1 and all(source[f] == "default" for f in STANDING_FROM_USER):
+            ask += list(STANDING_FROM_USER)          # no same-season table: ask, blank = "no standing yet"
+            for f in STANDING_FROM_USER:
+                vals[f], source[f] = float("nan"), "ask"
     if constructor_id is None and driver_id is not None:
         rs = _results_small()
         rs = rs[rs.driverId == driver_id]
@@ -443,9 +481,11 @@ def prefill(driver_id: Optional[int], race_id: Optional[int], supplied: dict | N
             "race_date": race_date, "ask_user": ask}
 
 
-def complete(values: dict, source: dict, race_id: int | None = None, season: int | None = None) -> dict:
+def complete(values: dict, source: dict, race_id: int | None = None, season: int | None = None,
+             driver_id: int | None = None) -> dict:
     """The form's submit: blanks -> missing, then the M1 fill rules on what is still missing (same step 2 as
-    prefill). If the user changed the grid or qualifying slot, the grid penalty follows (M1 rule)."""
+    prefill). If the user changed the grid or qualifying slot, the grid penalty follows (M1 rule). A value the
+    user was asked for and left blank gets its default, so the prediction continues (grid: grid_fallback())."""
     vals = {f: (float("nan") if values.get(f) is None else float(values[f])) for f in features()}
     vals["_q1_gap_unknown"] = values.get("_q1_gap_unknown", math.isnan(vals["q1_gap_pct"]))
     src = dict(source)
@@ -460,7 +500,11 @@ def complete(values: dict, source: dict, race_id: int | None = None, season: int
     g = load_gazetteer()
     year = g.races[race_id]["year"] if race_id in g.races else season
     in_race = lookup()[lookup().raceId == race_id] if race_id is not None else lookup().iloc[0:0]
-    apply_m1_fill_rules(vals, src, year, int(in_race.constructorId.nunique()) if len(in_race) else None)
+    race_date = g.races[race_id]["date"] if race_id in g.races else None
+    gdef, _ = grid_fallback(driver_id, race_date)
+    apply_m1_fill_rules(vals, src, year, int(in_race.constructorId.nunique()) if len(in_race) else None,
+                        gdef, fill_grid=True)
+    source.update(src)                               # the caller sees which blanks became defaults
     vals["_q1_gap_unknown"] = bool(math.isnan(vals["q1_gap_pct"]))
     return vals
 

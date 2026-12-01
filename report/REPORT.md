@@ -233,17 +233,19 @@ Known examples found during development:
 | Groq retired the Llama models (`model_not_found`) | switched to the chat models Groq still serves; app defaults to the two best by our evaluation |
 | Follow-up "How many points did he score…?" sent to the team intent | keep the previous intent when a pronoun refers back and the rules agree |
 | Correctness metric demanded every column, penalising focused answers | gold facts = the asked metric's column(s); first row only for "most / fastest" questions |
-| Prediction pre-fill started from training medians with every "no data" flag at 0 (a debutant got median form; a season opener kept last year's standing) | same order as M1: collect values (user; lookup row for 1950-2024, never recomputed; for 2025+ computed from earlier races with the M1 definitions, qualifying asked from the user), then the M1 fill rules set each default with its flag, only the Q1 gap is left to the pipeline's GapImputer, then `predict_proba`. Rules hold on all 24,588 M1 rows; the history estimates match the lookup on 1,500 real rows; contradictory edits in the form are refused |
+| Prediction pre-fill started from training medians with every "no data" flag at 0 (a debutant got median form; a season opener kept last year's standing) | same order as M1: collect values (user; lookup row for 1950-2024, never recomputed; for 2025+ computed from earlier races with the M1 definitions; what cannot be fetched (grid, qualifying, standing) is asked from the user and defaulted if left blank; a what-if is defaulted without asking), then the M1 fill rules set each default with its flag, only the Q1 gap is left to the pipeline's GapImputer, then `predict_proba`. Rules hold on all 24,588 M1 rows; the history estimates match the lookup on 1,500 real rows; contradictory edits in the form are refused |
 
 ## 9. Remaining limitations
 
 * The explanation context does not yet explain the season-opener standing defaults or the sign of the
   team-mate gap, so models can misread them (see §4).
 * For races after 2024 there is no same-season standings table (M1's standings features are same-season
-  only), so the app uses "no standing yet" (position = number of starters, share 0) unless the user types the
-  championship position and points share. Last season's final table is never used. The team mechanical-DNF
-  rate and team-mate gap are the latest values in the data (M1's mechanical-status mapping is not in this
-  repo). Qualifying must come from the user.
+  only), so the app asks for the championship position and points share, together with the grid and
+  qualifying position. Left blank, they get the defaults: "no standing yet" (position = number of starters,
+  share 0) and, for the grid, the driver's median of the last 5 grid slots (M1 has no grid default; this is
+  our assumption). Last season's final table is never used. A what-if for such a race asks nothing and fills
+  every unknown with its default. The team mechanical-DNF rate and team-mate gap are the latest values in the
+  data (M1's mechanical-status mapping is not in this repo).
 * **Deliberate difference from M1's `predict_podium()`:** when the qualifying position is copied from the grid,
   M1 sets `has_quali = 0`; we keep `has_quali = 1` for seasons from 1994. Every modern training row has
   qualifying data, so `has_quali = 0` for a 2025 race would make it look like a pre-1994 row to the model.

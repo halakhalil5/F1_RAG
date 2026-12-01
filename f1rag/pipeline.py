@@ -26,7 +26,7 @@ from intents import INTENTS
 from .answer import DEFAULT_PROMPT_VERSION, answer
 from .classify import classify
 from .config import LOG_DIR
-from .entities import extract, merge_into_cache, resolve_choice, resolve_race
+from .entities import extract, is_what_if, merge_into_cache, resolve_choice, resolve_race
 from .gazetteer import load as load_gazetteer
 from .templates import retrieve, scope_of
 
@@ -132,7 +132,8 @@ class Session:
             self.prediction_request = {"driver_id": ents.values.get("driver"), "race_id": ents.values.get("race"),
                                        "driver": ents.names.get("driver"), "race": ents.names.get("race"),
                                        "supplied": dict(ents.values.get("features", {})),
-                                       "season": ents.values.get("season")}
+                                       "season": ents.values.get("season"),
+                                       "what_if": is_what_if(message)}
             if "race" not in ents.names and ents.values.get("season"):   # race outside the data (2025+)
                 gp = ents.values.get("gp")
                 label = (f"{gp.title()} Grand Prix " if gp else "") + f"{ents.values['season']} (not in the data)"
