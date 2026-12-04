@@ -5,6 +5,8 @@ Prompt = PERSONA + CONTEXT (question, intent, entities, scope, retrieved rows) +
   * few_shot=True adds worked example answers (zero-shot vs few-shot comparison)
   * prompt_version selects the task rules ("v1" first run, "v2" after the before/after improvement)
   * no key / failed call -> Answer.api_error=True and the text is a direct reading of the rows
+  * answer_check=True runs f1rag/answer_check.py after the model: on unsupported numbers/names it retries once
+    with them named, then falls back to the direct reading of the rows (default off)
 """
 from __future__ import annotations
 
@@ -13,7 +15,8 @@ import json
 from contracts import Answer, Entities, Prediction, Retrieval
 from intents import INTENTS
 
-from .llm import LLMError, chat, has_key
+from .answer_check import check_answer
+from .llm import LLMError, LLMReply, chat, has_key
 from .templates import scope_of, visible_rows
 
 PERSONA = ("You are \"Box Box\", the data analyst on a Formula 1 team's pit wall. Fans send you questions and "
@@ -130,19 +133,57 @@ def fallback_text(ret: Retrieval) -> str:
 
 
 # --------------------------------------------------------------------------- grounded answer
+RETRY_LINE = "These values are not in the results, remove them: "
+
+
 def answer(question: str, intent: str, entities: Entities, retrieval: Retrieval, model: str,
-           few_shot: bool = False, prompt_version: str = DEFAULT_PROMPT_VERSION) -> Answer:
+           few_shot: bool = False, prompt_version: str = DEFAULT_PROMPT_VERSION, answer_check: bool = False,
+           reuse_reply: LLMReply | None = None) -> Answer:
+    """reuse_reply (evaluation only): a saved first reply used instead of calling the model, so the check can
+    be applied to existing answers and only the retry costs a call."""
     fb = fallback_text(retrieval)
     system, user = build_prompt(question, intent, entities, retrieval, few_shot, prompt_version)
     prompt = system + "\n\n" + user
-    if not has_key(model):
-        return Answer(model=model, text=fb, prompt=prompt, few_shot=few_shot, api_error=True, fallback_text=fb)
+    base = dict(model=model, prompt=prompt, few_shot=few_shot, fallback_text=fb, check_enabled=answer_check)
+    if reuse_reply is not None:
+        r = reuse_reply
+    else:
+        if not has_key(model):
+            return Answer(text=fb, api_error=True, **base)          # API failure: no check, as before
+        try:
+            r = chat(model, system, user)
+        except LLMError:
+            return Answer(text=fb, api_error=True, **base)
+    a = Answer(text=r.text or fb, latency_s=r.latency_s, tokens_in=r.tokens_in, tokens_out=r.tokens_out,
+               latency_total_s=r.latency_s, tokens_in_total=r.tokens_in, tokens_out_total=r.tokens_out, **base)
+    if not answer_check:
+        return a
+    return _apply_check(a, question, entities, retrieval, system, user)
+
+
+def _apply_check(a: Answer, question: str, entities: Entities, retrieval: Retrieval, system: str,
+                 user: str) -> Answer:
+    first = check_answer(a.text, retrieval, entities, question)
+    a.check_flags = first.flags
+    if first.passed:
+        a.check_passed, a.check_action = True, "passed"
+        return a
+    line = RETRY_LINE + ", ".join(first.flags)
+    retry_user = user.removesuffix("Answer:") + line + "\n\nAnswer:"
+    a.prompt += "\n\n--- retry (answer check) ---\n" + line
     try:
-        r = chat(model, system, user)
-    except LLMError:
-        return Answer(model=model, text=fb, prompt=prompt, few_shot=few_shot, api_error=True, fallback_text=fb)
-    return Answer(model=model, text=r.text or fb, prompt=prompt, few_shot=few_shot, latency_s=r.latency_s,
-                  tokens_in=r.tokens_in, tokens_out=r.tokens_out, fallback_text=fb)
+        r = chat(a.model, system, retry_user)
+    except LLMError:                                    # the retry call failed: show the facts, report the error
+        a.text, a.api_error, a.check_passed, a.check_action = a.fallback_text, True, False, "fallback"
+        return a
+    a.latency_total_s = round(a.latency_total_s + r.latency_s, 3)
+    a.tokens_in_total += r.tokens_in
+    a.tokens_out_total += r.tokens_out
+    if r.text and check_answer(r.text, retrieval, entities, question).passed:
+        a.text, a.check_passed, a.check_action = r.text, True, "retried"
+    else:
+        a.text, a.check_passed, a.check_action = a.fallback_text, False, "fallback"
+    return a
 
 
 # --------------------------------------------------------------------------- prediction explanation
@@ -218,4 +259,5 @@ def explain(p: Prediction, model: str) -> Answer:
     except LLMError:
         return Answer(model=model, text=fb, prompt=prompt, api_error=True, fallback_text=fb)
     return Answer(model=model, text=r.text or fb, prompt=prompt, latency_s=r.latency_s, tokens_in=r.tokens_in,
-                  tokens_out=r.tokens_out, fallback_text=fb)
+                  tokens_out=r.tokens_out, fallback_text=fb, latency_total_s=r.latency_s,
+                  tokens_in_total=r.tokens_in, tokens_out_total=r.tokens_out)

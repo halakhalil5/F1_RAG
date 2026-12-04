@@ -94,6 +94,10 @@ with st.sidebar:
     few_shot = st.toggle("Few-shot prompt", value=False, help="Add worked example answers to the prompt.")
     prompt_version = st.selectbox("Prompt version", list(TASK), index=list(TASK).index(DEFAULT_PROMPT_VERSION),
                                   help="v1 = first run, v2 = after the before/after improvement.")
+    answer_check = st.toggle("Answer check (recheck numbers and names)", value=False,
+                             help="After each answer, look for numbers and names that are not in the retrieved "
+                                  "results. If any: retry once with them named; if they are still there, show the "
+                                  "direct reading of the results instead.")
     methods = ["hybrid", "rules", "embedding"]
     method = st.selectbox("Intent classifier", methods, index=methods.index(intent_method()))
     st.subheader("Status")
@@ -170,6 +174,16 @@ def render_trace(turn: Turn):
     st.dataframe(pd.DataFrame(ret.rows), hide_index=True, alt="Raw query results")
 
 
+def check_status(a) -> str:
+    """Status line of the optional answer check (empty when the check was off or did not run)."""
+    if not a.check_enabled or a.check_action == "none":
+        return ""
+    flags = ", ".join(map(str, a.check_flags))
+    return {"passed": "Check: passed",
+            "retried": f"Check: retried (removed: {flags})",
+            "fallback": f"Check: replaced by direct reading (extra: {flags})"}.get(a.check_action, "")
+
+
 def render_turn(turn: Turn, idx: int):
     if turn.status in ("clarify", "rephrase"):
         st.markdown(turn.clarifying_question)
@@ -192,7 +206,12 @@ def render_turn(turn: Turn, idx: int):
                     st.markdown(a.fallback_text)
                 else:
                     st.markdown(a.text)
-                    st.caption(f"{a.latency_s:.2f}s - {a.tokens_in} in / {a.tokens_out} out tokens")
+                    retried = a.check_action in ("retried", "fallback")
+                    lat, t_in, t_out = ((a.latency_total_s, a.tokens_in_total, a.tokens_out_total) if retried
+                                        else (a.latency_s, a.tokens_in, a.tokens_out))
+                    st.caption(f"{lat:.2f}s - {t_in} in / {t_out} out tokens" + (" (incl. retry)" if retried else ""))
+                if status := check_status(a):
+                    st.caption(status)
     if turn.intent.intent not in TRACE_HIDDEN:
         with st.expander("Retrieval trace", icon=":material/account_tree:"):
             render_trace(turn)
@@ -215,7 +234,7 @@ if ss.view == "Chat":
         with st.chat_message("assistant", avatar=":material/sports_motorsports:"):
             with st.spinner("Retrieving from the knowledge graph..."):
                 turn = session.process(prompt, list(dict.fromkeys([model_a, model_b])), few_shot, prompt_version,
-                                       method)
+                                       method, answer_check=answer_check)
             render_turn(turn, len(session.turns) - 1)
         if turn.status == "prediction" and session.prediction_request:
             req = session.prediction_request

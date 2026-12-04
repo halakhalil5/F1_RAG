@@ -51,15 +51,18 @@ class Session:
 
     # ------------------------------------------------------------------ public
     def process(self, message: str, models: list[str], few_shot: bool = False,
-                prompt_version: str = DEFAULT_PROMPT_VERSION, intent_method: str | None = None) -> Turn:
+                prompt_version: str = DEFAULT_PROMPT_VERSION, intent_method: str | None = None,
+                answer_check: bool = False) -> Turn:
         message = message.strip()
+        self._answer_check = answer_check          # read by _continue when the models are called
         turn = None
         if self.pending:
             turn = self._resume(message, models, few_shot, prompt_version, intent_method)
         if turn is None:
             turn = self._fresh(message, models, few_shot, prompt_version, intent_method)
         self.turns.append(turn)
-        log_turn(turn, self.session_id)
+        log_turn(turn, self.session_id, {"answer_check": answer_check, "prompt_version": prompt_version,
+                                         "few_shot": few_shot})
         return turn
 
     def cache_view(self) -> dict:
@@ -152,8 +155,10 @@ class Session:
                         note="The knowledge graph has no data for that question." +
                              (f" (Scope: {hint})" if hint else ""))
         q = message.split(" / ")[0] if " / " in message else message
+        check = getattr(self, "_answer_check", False)
         with ThreadPoolExecutor(max_workers=max(1, len(models))) as ex:
-            answers = list(ex.map(lambda m: answer(q, it.intent, ents, ret, m, few_shot, pv), models))
+            answers = list(ex.map(lambda m: answer(q, it.intent, ents, ret, m, few_shot, pv, answer_check=check),
+                                  models))
         return Turn(message=message, intent=it, entities=ents, retrieval=ret, answers=answers)
 
     def _clarify(self, message, it: IntentResult, ents: Entities, again: bool = False) -> Turn:
@@ -214,6 +219,10 @@ def log_turn(turn: Turn, session_id: str, extra: dict | None = None):
         rec["template"] = turn.retrieval.template_id
         rec["cypher"] = turn.retrieval.cypher
     rec["models"] = [a.model for a in turn.answers]
+    rec["answer_checks"] = [{"model": a.model, "check_enabled": a.check_enabled, "check_passed": a.check_passed,
+                             "check_action": a.check_action, "check_flags": a.check_flags,
+                             "latency_total_s": a.latency_total_s, "tokens_in_total": a.tokens_in_total,
+                             "tokens_out_total": a.tokens_out_total} for a in turn.answers]
     if extra:
         rec.update(extra)
     path = LOG_DIR / f"turns-{dt.date.today():%Y%m%d}.jsonl"

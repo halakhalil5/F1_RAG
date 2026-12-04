@@ -8,6 +8,7 @@ config.txt
 __pycache__/
 *.pyc
 .ipynb_checkpoints/
+.venv/*
 
 # runtime output
 logs/

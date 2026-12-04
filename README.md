@@ -41,6 +41,7 @@ streamlit run app.py
 | `python -m eval.tune_embedding` | embedding min-score / margin chosen by leave-one-out on the example bank |
 | `python -m eval.eval_qa` | 36 QA items through the real pipeline; error analysis by stage |
 | `python -m eval.eval_llm` | all models x zero/few-shot x prompt v1/v2 on the same gold rows: correctness, faithfulness, refusal, latency, tokens |
+| `python -m eval.eval_llm --check-eval` | answer check (post-generation) off vs on for prompt v1/v2 zero-shot, all models (+ v1 few-shot for allam), reusing the saved answers: `llm_summary_check.md` |
 | `python -m eval.eval_explanations` | 6 driver-and-race explanation cases: fidelity, causal-language flag |
 | `python -m eval.qualitative_sheet` | the 40-item sheet (4 questions x 10 intents x each model) for two raters |
 

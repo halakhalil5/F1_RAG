@@ -84,6 +84,15 @@ class Answer:
     tokens_out: int = 0
     api_error: bool = False            # True -> UI shows only "API connection error" + fallback text
     fallback_text: str = ""            # direct reading of the rows
+    # optional answer check (f1rag/answer_check.py); defaults = check off, nothing else changes
+    check_enabled: bool = False
+    check_passed: Optional[bool] = None    # final outcome; None when the check did not run
+    check_action: str = "none"             # none | passed | retried | fallback
+    check_flags: list = field(default_factory=list)   # unsupported numbers / names found on the FIRST try
+    # latency_s / tokens_in / tokens_out are the first call; the totals include the retry call, if any
+    latency_total_s: float = 0.0
+    tokens_in_total: int = 0
+    tokens_out_total: int = 0
 
 
 # ---------------------------------------------------------------- Member 4: one logged turn

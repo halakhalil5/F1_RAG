@@ -218,6 +218,60 @@ Known examples found during development:
     unsupported number. The trade-off is stated rather than hidden.
 * **Intent classifier**: first run hybrid 0.871, after paraphrase patterns + bank-tuned thresholds 0.986 (see §3).
 
+### Answer check (post-generation)
+
+An optional deterministic check (`f1rag/answer_check.py`, sidebar toggle "Answer check", off by default) runs
+after the model answers. It lists numbers and driver/constructor/circuit names in the answer that are not in
+the retrieved rows, the entities, the question or the scope text. If it finds any, the model is asked once
+more with the line "These values are not in the results, remove them: …". If the retry still fails, the answer
+is replaced by the direct reading of the rows. Retry latency and tokens are counted in the totals.
+
+Same models, same gold rows (35 cases); check-off reuses the saved answers and only retries call the API
+(`python -m eval.eval_llm --check-eval`, 47 calls; results in `eval/results/llm_summary_check.md`).
+
+| Model | Config | Correctness | Faithfulness | Refusal | Retry rate | Fallback rate | Mean latency incl. retry (s) | Mean tokens in / out |
+|---|---|---|---|---|---|---|---|---|
+| gpt-oss-120b | v1 zero, off | 1.000 | 0.943 | 1.00 | 0 | 0 | 1.36 | 461 / 87 |
+| gpt-oss-120b | v1 zero, on | 0.984 | 1.000 | 1.00 | 0.086 | 0.057 | 2.15 | 504 / 95 |
+| gpt-oss-120b | v2 zero, off | 0.919 | 1.000 | 1.00 | 0 | 0 | 1.93 | 560 / 88 |
+| gpt-oss-120b | v2 zero, on | 0.919 | 1.000 | 1.00 | 0.057 | 0.057 | 2.57 | 591 / 93 |
+| qwen3.8-27b | v1 zero, off | 0.984 | 0.971 | 1.00 | 0 | 0 | 1.01 | 444 / 46 |
+| qwen3.8-27b | v1 zero, on | 0.984 | 0.971 | 1.00 | 0 | 0 | 1.01 | 444 / 46 |
+| qwen3.8-27b | v2 zero, off | 0.935 | 0.971 | 1.00 | 0 | 0 | 1.90 | 548 / 38 |
+| qwen3.8-27b | v2 zero, on | 0.935 | 0.971 | 1.00 | 0 | 0 | 1.90 | 548 / 38 |
+| gpt-oss-20b | v1 zero, off | 0.919 | 1.000 | 1.00 | 0 | 0 | 1.35 | 461 / 89 |
+| gpt-oss-20b | v1 zero, on | 0.952 | 1.000 | 1.00 | 0.057 | 0.029 | 1.98 | 487 / 92 |
+| gpt-oss-20b | v2 zero, off | 0.887 | 1.000 | 1.00 | 0 | 0 | 1.98 | 560 / 78 |
+| gpt-oss-20b | v2 zero, on | 0.919 | 1.000 | 1.00 | 0.057 | 0.029 | 2.82 | 591 / 81 |
+| allam-2-7b | v1 zero, off | 0.871 | 0.857 | 1.00 | 0 | 0 | 3.04 | 486 / 92 |
+| allam-2-7b | v1 zero, on | 0.919 | 0.886 | 1.00 | 0.143 | 0.143 | 3.08 | 558 / 107 |
+| allam-2-7b | v2 zero, off | 0.860 | 0.857 | 0.75 | 0 | 0 | 3.93 | 597 / 76 |
+| allam-2-7b | v2 zero, on | 0.925 | 0.914 | 0.75 | 0.143 | 0.114 | 3.98 | 691 / 89 |
+| allam-2-7b | v1 few, off | 0.425 | 0.229 | 0.75 | 0 | 0 | 7.70 | 951 / 98 |
+| allam-2-7b | v1 few, on | 0.871 | 0.800 | 0.75 | 0.800 | 0.657 | 14.53 | 1730 / 188 |
+
+Because the checker and the faithfulness metric look for similar things, faithfulness with the check on is
+expected to be high by construction, so we also report retry rate, fallback rate, correctness and extra
+latency as the real cost/benefit.
+
+What the table shows:
+* **Large models: small effect.** gpt-oss-120b v1 reached faithfulness 1.000 (from 0.943) at a cost of one
+  correctness point and +0.8 s per answer on average; with v2 it was already 1.000, so the check only added
+  latency. Prompt v2 and the check fix the same problem; with v2 the check is a safety net.
+* **Small model: large effect.** allam-2-7b few-shot went from faithfulness 0.229 to 0.800 and correctness
+  0.425 to 0.871, but 80% of answers needed a retry, 66% were replaced by the direct reading, and latency
+  doubled (7.7 s to 14.5 s). The check does not make allam few-shot usable: it mostly hides its answers.
+* **Correctness can rise with the check** (gpt-oss-20b 0.887 to 0.919) partly because the fallback text
+  repeats every column of the rows, so it contains the gold facts by construction.
+* **The checker and the metric disagree on a few answers.** qwen's one unfaithful answer (0.971) was never
+  flagged by the checker (retry rate 0), and gpt-oss-120b v2 had 2 answers flagged and replaced although the
+  metric already scored them faithful. The checker misses wrong values that do appear in the rows (a
+  misassigned or sign-flipped number) and number words up to "three", and can flag correct wording the
+  metric accepts.
+* **Refusal is unchanged** by the check (allam v2 stays at 0.75): the check only removes values, it cannot
+  turn an answer into a refusal.
+* **Decision:** the check stays optional (off by default). For the default models it adds latency without
+  changing faithfulness; it is useful as a safeguard if a weaker model is selected.
 ## 8. Improvements made
 
 | Issue found | Fix |
