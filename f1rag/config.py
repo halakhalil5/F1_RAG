@@ -5,7 +5,7 @@ import os
 from functools import lru_cache
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parent.parent   # repo root, whatever folder the command is run from
 DATA_DIR = ROOT / "data"                 # Kaggle CSVs (same files as Milestones 1 and 2)
 ARTIFACTS_DIR = ROOT / "artifacts"       # saved Milestone 1 model + metadata
 LOG_DIR = ROOT / "logs"
@@ -28,11 +28,11 @@ PROVIDERS = {
     # name: (base_url, api-key setting)
     "groq": ("https://api.groq.com/openai/v1", "GROQ_API_KEY"),
     "openrouter": ("https://openrouter.ai/api/v1", "OPENROUTER_API_KEY"),
-    "ollama": ("http://localhost:11434/v1", None),
+    "ollama": ("http://localhost:11434/v1", None),   # None = no key needed (runs locally)
 }
 
 
-@lru_cache(maxsize=1)
+@lru_cache(maxsize=1)   # read once per process: restart the app after editing config.txt
 def _file_settings() -> dict[str, str]:
     cfg: dict[str, str] = {}
     if CONFIG_PATH.exists():
@@ -40,7 +40,7 @@ def _file_settings() -> dict[str, str]:
             line = line.strip()
             if not line or line.startswith("#") or "=" not in line:
                 continue
-            k, v = line.split("=", 1)
+            k, v = line.split("=", 1)       # first "=" only: a password may contain "="
             cfg[k.strip().upper()] = v.strip()
     return cfg
 

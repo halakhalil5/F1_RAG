@@ -1,0 +1,21 @@
+# UI theme: B2 light is the static default (first paint). The in-app "Theme" control switches to B dark at
+# runtime (f1rag/ui_theme.py). Colours here must match THEMES["Light (B2)"] there.
+[theme]
+base = "light"
+primaryColor = "#E5532D"
+backgroundColor = "#F4F4F1"
+secondaryBackgroundColor = "#F8F8F5"
+textColor = "#1D1D22"
+borderColor = "#E1E1DB"
+linkColor = "#B8321A"
+codeBackgroundColor = "#F8F8F5"
+dataframeHeaderBackgroundColor = "#E9E9E4"
+baseRadius = "none"
+buttonRadius = "none"
+font = "Titillium Web:https://fonts.googleapis.com/css2?family=Titillium+Web:ital,wght@0,400;0,600;0,700;0,900;1,700&display=swap, sans-serif"
+headingFont = "Titillium Web:https://fonts.googleapis.com/css2?family=Titillium+Web:ital,wght@0,400;0,600;0,700;0,900;1,700&display=swap, sans-serif"
+codeFont = "JetBrains Mono:https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap, monospace"
+
+[theme.sidebar]
+backgroundColor = "#F4F4F1"
+secondaryBackgroundColor = "#F8F8F5"
