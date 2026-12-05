@@ -25,7 +25,7 @@ class LLMError(RuntimeError):
 
 
 def split_id(model_id: str) -> tuple[str, str]:
-    provider, _, name = model_id.partition(":")
+    provider, _, name = model_id.partition(":")     # first ":" only: model names contain "/" (openai/gpt-oss-120b)
     if provider not in PROVIDERS:
         raise LLMError(f"unknown provider {provider!r}")
     return provider, name
@@ -40,19 +40,21 @@ def has_key(model_id: str) -> bool:
     return key_name is None or bool(setting(key_name))
 
 
-@lru_cache(maxsize=8)
+@lru_cache(maxsize=8)   # one client per provider, reused across calls
 def _client(provider: str):
     from openai import OpenAI
     base_url, key_name = PROVIDERS[provider]
-    key = setting(key_name) if key_name else "ollama"
+    key = setting(key_name) if key_name else "ollama"   # Ollama ignores the key, but the SDK needs a non-empty one
     if not key:
         raise LLMError(f"missing API key {key_name}")
+    # max_retries: the SDK itself retries brief failures (network, rate limit) before raising
     return OpenAI(base_url=base_url, api_key=key, timeout=60, max_retries=2)
 
 
-_THINK = re.compile(r"<think>.*?</think>", re.S)
+_THINK = re.compile(r"<think>.*?</think>", re.S)   # reasoning models (e.g. Qwen) may put their reasoning first
 
 
+# temperature 0: answers are as repeatable as possible, so model comparisons and reruns are fair
 def chat(model_id: str, system: str, user: str, max_tokens: int = 700, temperature: float = 0.0) -> LLMReply:
     provider, name = split_id(model_id)
     kwargs = {}
@@ -63,13 +65,13 @@ def chat(model_id: str, system: str, user: str, max_tokens: int = 700, temperatu
         resp = _client(provider).chat.completions.create(
             model=name, temperature=temperature, max_tokens=max_tokens,
             messages=[{"role": "system", "content": system}, {"role": "user", "content": user}], **kwargs)
-    except LLMError:
+    except LLMError:            # missing key from _client: keep its message as is
         raise
     except Exception as e:      # network, auth, rate limit, unknown model ...
         raise LLMError(f"{type(e).__name__}: {e}") from e
     latency = time.perf_counter() - t0
     text = _THINK.sub("", resp.choices[0].message.content or "").strip()
-    usage = getattr(resp, "usage", None)
+    usage = getattr(resp, "usage", None)           # some providers omit usage -> counts become 0
     return LLMReply(text=text, latency_s=round(latency, 3),
                     tokens_in=getattr(usage, "prompt_tokens", 0) or 0,
                     tokens_out=getattr(usage, "completion_tokens", 0) or 0)

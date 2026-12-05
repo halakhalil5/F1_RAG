@@ -17,6 +17,8 @@ import streamlit as st
 
 from contracts import Turn
 from f1rag import db, prediction as P
+from f1rag import ui_theme as UI
+from f1rag.ui_theme import esc
 from f1rag.answer import DEFAULT_PROMPT_VERSION, TASK, explain
 from f1rag.config import intent_method, llm_models
 from f1rag.gazetteer import load as load_gazetteer
@@ -84,66 +86,139 @@ def load_prefill(driver_id, race_id, supplied=None, driver=None, race=None, seas
 if "f_grid" not in ss:
     load_prefill(None, None)
 
+# --------------------------------------------------------------------------- theme (UI only)
+ss.setdefault("theme", UI.LIGHT)
+THEME = ss.theme
+T = UI.THEMES[THEME]
+if UI.apply_native(THEME) and ss.get("_theme_rerun") != THEME:   # the browser takes the theme at run start
+    ss["_theme_rerun"] = THEME
+    st.rerun()
+# st.markdown, not st.html: st.html's sanitiser strips <style>
+st.markdown(UI.css(THEME, [f"f_{f}" for f, s in ss.pred_source.items() if s != "user"]), unsafe_allow_html=True)
+
+
+def flip_theme():
+    ss.theme = UI.DARK if ss.theme == UI.LIGHT else UI.LIGHT
+
+# --------------------------------------------------------------------------- header bar
+with st.container(key="bb_header"):
+    h_left, h_right = st.columns([4, 1.5], vertical_alignment="center")
+    if ss.view == "Chat":
+        h_left.html(f'<div class="bb-head">{UI.car_img(THEME)}<div><div class="bb-title">Graph-RAG Formula 1 '
+                    'assistant</div><div class="bb-sub">Answers only from the Milestone 2 knowledge graph · '
+                    'seasons 1950-2024</div></div></div>')
+    else:
+        h_left.html(f'<div class="bb-head">{UI.car_img(THEME)}<div><div class="bb-title">Podium prediction</div>'
+                    '</div></div>')
+    with h_right:
+        st.segmented_control("View", ["Chat", "Prediction"], key="view", required=True)
+
 # --------------------------------------------------------------------------- sidebar
 with st.sidebar:
+    st.html(f'<div class="bb-cap">Theme · {esc(THEME)}</div>')
+    other = UI.DARK if THEME == UI.LIGHT else UI.LIGHT
+    st.button(f"Theme: {THEME} (switch to {other})", key="theme_toggle", on_click=flip_theme,
+              help=f"Switch to {other}")
     st.title(":material/sports_motorsports: F1 Graph-RAG")
-    st.segmented_control("View", ["Chat", "Prediction"], key="view", required=True)
-    st.subheader("Compare two models")
-    model_a = st.selectbox("Model A", MODELS, index=0, key="model_a")
-    model_b = st.selectbox("Model B", MODELS, index=min(1, len(MODELS) - 1), key="model_b")
-    few_shot = st.toggle("Few-shot prompt", value=False, help="Add worked example answers to the prompt.")
-    prompt_version = st.selectbox("Prompt version", list(TASK), index=list(TASK).index(DEFAULT_PROMPT_VERSION),
-                                  help="v1 = first run, v2 = after the before/after improvement.")
-    answer_check = st.toggle("Answer check (recheck numbers and names)", value=False,
-                             help="After each answer, look for numbers and names that are not in the retrieved "
-                                  "results. If any: retry once with them named; if they are still there, show the "
-                                  "direct reading of the results instead.")
-    methods = ["hybrid", "rules", "embedding"]
-    method = st.selectbox("Intent classifier", methods, index=methods.index(intent_method()))
-    st.subheader("Status")
-    st.caption(f"Knowledge graph: {'online' if graph_online() else 'offline'}")
-    for m in dict.fromkeys([model_a, model_b]):
-        st.caption(f"{m}: {'key set' if has_key(m) else 'no API key (fallback wording only)'}")
-    st.subheader("Entity cache")
-    cache = session.cache_view()
-    if cache:
-        st.dataframe(pd.DataFrame({"slot": list(cache), "value": [str(v) for v in cache.values()]}),
-                     hide_index=True, alt="Entities kept from previous turns")
-    else:
-        st.caption("Empty - follow-ups reuse the last driver, team, race and season.")
+    with st.container(key="bb_panel_garage"):
+        st.html('<div class="bb-strip">Garage settings</div>')
+        st.subheader("Compare two models")
+        model_a = st.selectbox("Model A", MODELS, index=0, key="model_a")
+        model_b = st.selectbox("Model B", MODELS, index=min(1, len(MODELS) - 1), key="model_b")
+        few_shot = st.toggle("Few-shot prompt", value=False, help="Add worked example answers to the prompt.")
+        prompt_version = st.selectbox("Prompt version", list(TASK), index=list(TASK).index(DEFAULT_PROMPT_VERSION),
+                                      help="v1 = first run, v2 = after the before/after improvement.")
+        answer_check = st.toggle("Answer check (recheck numbers and names)", value=False,
+                                 help="After each answer, look for numbers and names that are not in the retrieved "
+                                      "results. If any: retry once with them named; if they are still there, show the "
+                                      "direct reading of the results instead.")
+        methods = ["hybrid", "rules", "embedding"]
+        method = st.selectbox("Intent classifier", methods, index=methods.index(intent_method()))
+    with st.container(key="bb_panel_status"):
+        st.html('<div class="bb-strip">Status</div>')
+        st.caption(f"Knowledge graph: {'online' if graph_online() else 'offline'}")
+        for m in dict.fromkeys([model_a, model_b]):
+            st.caption(f"{m}: {'key set' if has_key(m) else 'no API key (fallback wording only)'}")
+    cache_slot = st.empty()        # filled by draw_cache() AFTER this run's question is processed
     if st.button("New conversation", icon=":material/restart_alt:", width="stretch"):
         session.reset()
         st.rerun()
 
 
+def draw_cache():
+    """Entity cache panel. Drawn once per run, after the message is processed, so a new question's slots show
+    at once (the sidebar code runs before the chat input is handled)."""
+    with cache_slot.container(key="bb_panel_cache"):
+        st.html('<div class="bb-strip accent">Strategy board · Entity cache</div>')
+        cache = session.cache_view()
+        if cache:
+            last = session.turns[-1].entities if session.turns else None
+            reused = set(last.from_cache) if last else set()
+            rows = "".join(f'<tr><td class="slot">{esc(k)}</td><td class="val">{esc(v)}'
+                           + ('<span class="bb-tag">FROM CACHE</span>' if k in reused else "") + "</td></tr>"
+                           for k, v in cache.items())
+            st.html(f'<table class="bb-cache" aria-label="Entities kept from previous turns"><tr><th>slot</th>'
+                    f'<th>value</th></tr>{rows}</table>')
+        else:
+            st.caption("Empty - follow-ups reuse the last driver, team, race and season.")
+
+
 # --------------------------------------------------------------------------- chat helpers
-NODE_COLORS = {"Driver": "#4C78A8", "Constructor": "#F58518", "Race": "#54A24B", "Circuit": "#B279A2",
-               "Season": "#9D755D", "Result": "#E0E0E0", "Qualifying": "#FFD8A8", "PitStop": "#C6DBEF",
-               "Status": "#F2CFEE"}
-
-
 def dot(nodes, edges) -> str:
-    def esc(s):
+    def q(s):
         return str(s).replace('"', "'")
-    lines = ["digraph G {", "rankdir=LR;", 'node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=10];',
-             'edge [fontname="Helvetica", fontsize=9];']
+    g = UI.graph_style(THEME)
+    lines = ["digraph G {", "rankdir=LR;", f'bgcolor="{g["bg"]}";',
+             'node [shape=box, style="filled", fontname="Titillium Web", fontsize=10, penwidth=1.6];',
+             f'edge [fontname="Titillium Web", fontsize=9, color="{g["muted"]}", fontcolor="{g["muted"]}"];']
     for n in nodes:
-        lines.append(f'"{esc(n["id"])}" [label="{esc(n["label"])}\\n{esc(n["name"])}", '
-                     f'fillcolor="{NODE_COLORS.get(n["label"], "#EEEEEE")}"];')
+        if n["label"] == "Result":
+            style = f'fillcolor="{g["accent"]}", color="{g["accent"]}", fontcolor="#000000"'
+        else:
+            style = (f'fillcolor="{g["fill"]}", color="{g["outline"].get(n["label"], g["muted"])}", '
+                     f'fontcolor="{g["text"]}"')
+        lines.append(f'"{q(n["id"])}" [label="{q(n["label"])}\\n{q(n["name"])}", {style}];')
     for e in edges:
-        lines.append(f'"{esc(e["source"])}" -> "{esc(e["target"])}" [label="{esc(e["type"])}"];')
+        lines.append(f'"{q(e["source"])}" -> "{q(e["target"])}" [label="{q(e["type"])}"];')
     lines.append("}")
     return "\n".join(lines)
 
 
-def render_trace(turn: Turn):
+POSITION_COLS = ("position", "pos", "p")
+
+
+def timing_tower(rows: list[dict]) -> str:
+    """Decorative 'timing tower' of a result with a position-like column ('' if there is none)."""
+    if not rows:
+        return ""
+    cols = {c.lower(): c for c in rows[0] if not c.startswith("_")}
+    pos = next((cols[c] for c in POSITION_COLS if c in cols), None)
+    drv = cols.get("driver")
+    if not pos or not drv:
+        return ""
+    team = cols.get("constructor") or cols.get("team")
+    out = []
+    for r in rows:
+        try:
+            n = int(r[pos])
+        except (TypeError, ValueError):
+            continue
+        chip = f"p{n}" if n in (1, 2, 3) else ""
+        out.append(f'<div class="row"><span class="bb-chip {chip}">P{n}</span><span class="drv">{esc(r[drv])}</span>'
+                   + (f'<span class="team">{esc(r[team])}</span>' if team else "") + "</div>")
+    return f'<div class="bb-tower" aria-label="Timing tower">{"".join(out)}</div>' if out else ""
+
+
+def render_trace(turn: Turn, idx: int):
     ret, ents, it = turn.retrieval, turn.entities, turn.intent
-    st.markdown(f"**Intent:** `{it.intent}` ({it.method}, score {it.score})"
-                + (" - follow-up, cached intent" if it.is_followup else ""))
+    c_int, c_ent = st.columns([2, 3])
+    with c_int, st.container(key=f"bb_intent_{idx}"):
+        st.markdown(f"**Intent:** `{it.intent}` ({it.method}, score {it.score})"
+                    + (" - follow-up, cached intent" if it.is_followup else ""))
     if ents:
         rows = [{"slot": k, "value": str(v), "id": str(ents.values.get(k, "")), "from cache": k in ents.from_cache}
                 for k, v in ents.names.items()]
-        st.dataframe(pd.DataFrame(rows), hide_index=True, alt="Extracted entities")
+        c_ent.dataframe(pd.DataFrame(rows), hide_index=True, alt="Extracted entities")
     if ret is None:
         return
     st.markdown(f"**Template:** `{ret.template_id}`")
@@ -163,7 +238,9 @@ def render_trace(turn: Turn):
                                    for e in ret.edges]), hide_index=True, alt="Subgraph edges")
         stmts = sorted({f'({names[e["source"]].split(":")[0]})-[:{e["type"]}]->({names[e["target"]].split(":")[0]})'
                         for e in ret.edges})
-        st.markdown("**Relationship statements**\n\n" + "\n".join(f"- `{s}`" for s in stmts))
+        st.markdown("**Relationship statements**")
+        st.html('<div class="bb-stmts" role="list">' + "".join(f'<div role="listitem">{esc(s)}</div>' for s in stmts)
+                + "</div>")
     elif len(ret.rows) == 1 and len(ret.columns) <= 8:
         st.markdown("**Retrieved values**")
         vis = {k: v for k, v in ret.rows[0].items() if not k.startswith("_")}
@@ -172,6 +249,8 @@ def render_trace(turn: Turn):
             cols[i % len(cols)].metric(k.replace("_", " "), ", ".join(map(str, v)) if isinstance(v, list) else v)
     st.markdown("**Raw results**")
     st.dataframe(pd.DataFrame(ret.rows), hide_index=True, alt="Raw query results")
+    if tower := timing_tower(ret.rows):
+        st.html(tower)
 
 
 def check_status(a) -> str:
@@ -184,24 +263,48 @@ def check_status(a) -> str:
             "fallback": f"Check: replaced by direct reading (extra: {flags})"}.get(a.check_action, "")
 
 
+STATUS_COLOR = {"passed": "ok", "retried": "warn_text", "fallback": "accent_text"}
+
+
+def driver_code(meta: dict) -> str:
+    """3-letter code for the prediction banner: the driver's code, else the first letters of the surname."""
+    did = meta.get("driver_id")
+    g = load_gazetteer()
+    if did is None or did not in g.drivers:
+        return "—"
+    code = next((c for c, ids in g.driver_codes.items() if did in ids), None)
+    return code or str(g.drivers[did]["surname"])[:3].upper()
+
+
 def render_turn(turn: Turn, idx: int):
+    st.html('<span class="bb-badge">BOX BOX</span>')
     if turn.status in ("clarify", "rephrase"):
         st.markdown(turn.clarifying_question)
         return
     if turn.status == "out_of_scope":
-        st.markdown(turn.note)                     # refusal, no retrieval trace
+        with st.container(key=f"bb_warnpanel_{idx}"):          # refusal, no retrieval trace
+            st.html('<div class="bb-cap warn">Track limits · out of scope</div>')
+            st.markdown(turn.note)
         return
     if turn.status == "prediction":
         st.info(turn.note, icon=":material/query_stats:")
         return
     if turn.status in ("no_data", "graph_error"):
-        st.warning(turn.note)
+        with st.container(key=f"bb_warnpanel_{idx}"):
+            st.html('<div class="bb-cap warn">Red flag · ' + ("no data" if turn.status == "no_data" else "graph error")
+                    + "</div>")
+            st.markdown(turn.note)
     else:
         cols = st.columns(len(turn.answers))
-        for col, a in zip(cols, turn.answers):
-            with col.container(border=True):
-                st.caption(f"`{a.model}`" + (" - few-shot" if a.few_shot else ""))
+        for j, (col, a) in enumerate(zip(cols, turn.answers)):
+            with col, st.container(key=f"bb_card_{idx}_{j}"):
+                letter = "AB"[j] if j < 2 else str(j + 1)
+                st.html(f'<div class="bb-cardhead{" b" if j else ""}"><span class="bb-badge{" dark" if j else ""}">'
+                        f'{letter}</span><span class="bb-mono">{esc(a.model)}</span>'
+                        + (" - few-shot" if a.few_shot else "") + "</div>")
+                left = right = ""
                 if a.api_error:
+                    st.html('<div class="bb-cap accent">Radio lost</div>')
                     st.error("API connection error")
                     st.markdown(a.fallback_text)
                 else:
@@ -209,12 +312,17 @@ def render_turn(turn: Turn, idx: int):
                     retried = a.check_action in ("retried", "fallback")
                     lat, t_in, t_out = ((a.latency_total_s, a.tokens_in_total, a.tokens_out_total) if retried
                                         else (a.latency_s, a.tokens_in, a.tokens_out))
-                    st.caption(f"{lat:.2f}s - {t_in} in / {t_out} out tokens" + (" (incl. retry)" if retried else ""))
+                    right = f"{lat:.2f}s - {t_in} in / {t_out} out tokens" + (" (incl. retry)" if retried else "")
                 if status := check_status(a):
-                    st.caption(status)
+                    color = T[STATUS_COLOR.get(a.check_action, "muted")]
+                    left = f'<span class="bb-status {esc(a.check_action)}">{UI.flag_svg(color)}{esc(status)}</span>'
+                if left or right:
+                    st.html(f'<div class="bb-cardfoot"><span>{left}</span><span class="bb-mono">{esc(right)}</span>'
+                            "</div>")
     if turn.intent.intent not in TRACE_HIDDEN:
-        with st.expander("Retrieval trace", icon=":material/account_tree:"):
-            render_trace(turn)
+        with st.container(key=f"bb_trace_{idx}"):
+            with st.expander("Retrieval trace", icon=":material/account_tree:"):
+                render_trace(turn, idx)
 
 
 # --------------------------------------------------------------------------- chat view
@@ -225,16 +333,19 @@ if ss.view == "Chat":
                    "\"Who won the 2019 German Grand Prix?\"  -  \"Predict Norris at the 2024 Miami Grand Prix\"")
     for i, t in enumerate(session.turns):
         with st.chat_message("user"):
+            st.html('<div class="bb-cap">You · radio</div>')
             st.markdown(t.message.split(" / ")[-1])
         with st.chat_message("assistant", avatar=":material/sports_motorsports:"):
             render_turn(t, i)
     if prompt := st.chat_input("Ask a question about drivers, teams, races, circuits, pit stops...", key="chat"):
         with st.chat_message("user"):
+            st.html('<div class="bb-cap">You · radio</div>')
             st.markdown(prompt)
         with st.chat_message("assistant", avatar=":material/sports_motorsports:"):
             with st.spinner("Retrieving from the knowledge graph..."):
                 turn = session.process(prompt, list(dict.fromkeys([model_a, model_b])), few_shot, prompt_version,
                                        method, answer_check=answer_check)
+            draw_cache()                               # the new slots appear together with the answer
             render_turn(turn, len(session.turns) - 1)
         if turn.status == "prediction" and session.prediction_request:
             req = session.prediction_request
@@ -246,7 +357,7 @@ if ss.view == "Chat":
 
 # --------------------------------------------------------------------------- prediction view
 else:
-    st.header("Podium prediction")
+    # the view title "Podium prediction" is shown in the header bar above
     st.caption("Saved Milestone 1 random forest - nothing is retrained. Gray labels = values you did not enter "
                "(computed from the data before the race, or a default). Edit any value, then press Predict.")
     cat = race_catalog()
@@ -267,7 +378,9 @@ else:
             load_prefill(int(driver_id), int(race_id), {}, g.driver_name(int(driver_id)), g.race_name(int(race_id)))
             st.rerun()
     meta = ss.pred_meta
-    st.markdown(f"**Driver:** {meta['driver']}  -  **Race:** {meta['race']}")
+    st.html(f'<div class="bb-banner"><div class="code" aria-hidden="true">{esc(driver_code(meta))}</div>'
+            f'<div class="who"><b>Driver:</b> {esc(meta["driver"])} &nbsp;-&nbsp; <b>Race:</b> {esc(meta["race"])}'
+            "</div></div>")
     if meta.get("ask_user"):
         asked = ", ".join(info_.label.lower() for f, info_ in P.feature_info().items() if f in meta["ask_user"])
         if meta.get("season") or meta.get("race_id"):
@@ -286,10 +399,14 @@ else:
     groups = P.meta()["feature_groups"]
     titles = {"grid": "Grid", "qualifying": "Qualifying", "driver_form": "Driver form before the race",
               "team_form": "Team form before the race", "context": "Context"}
-    with st.form("pred_form"):
+    form_panel = st.container(key="bb_panel_form")
+    form_panel.html('<div class="bb-strip">Race engineer sheet · pre-race features</div>'
+                    )
+    with form_panel, st.form("pred_form"):
         for gname, feats in groups.items():
-            st.markdown(f"**{titles[gname]}**")
-            cols = st.columns(4)
+            fieldset = st.container(key=f"bb_fs_{gname}")
+            fieldset.html(f'<div class="bb-legend">{esc(titles[gname])}</div>')
+            cols = fieldset.columns(4)
             for i, f in enumerate(feats):
                 fi = info[f]
                 src = ss.pred_source.get(f, "default")
@@ -332,8 +449,10 @@ else:
         errors = P.validate(values)
         if errors:
             ss.pred_result = None
-            st.error("\n".join(f"- {e}" for e in errors), title="Some values are missing or out of range - "
-                                                                  "no probability was computed")
+            with st.container(key="bb_stewards"):
+                st.html('<div class="bb-cap warn">Stewards\' decision</div>')
+                st.error("\n".join(f"- {e}" for e in errors), title="Some values are missing or out of range - "
+                                                                      "no probability was computed")
         else:
             with st.spinner("Scoring and explaining..."):
                 pred = P.predict(values, meta["driver"], meta["race"],
@@ -349,14 +468,25 @@ else:
 
     if ss.pred_result:
         pred, exp = ss.pred_result
-        m1, m2, m3, m4 = st.columns(4)
-        m1.metric("Podium probability", f"{pred.probability * 100:.1f}%", border=True)
-        m2.metric("Predicted class", pred.label, border=True)
-        m3.metric("Threshold (M1)", f"{pred.threshold * 100:.1f}%", border=True)
-        m4.metric("Actual finish", f"P{pred.actual_finish}" if pred.actual_finish else "unknown", border=True)
+        lit = round(pred.probability * 10)                      # rev lights: decorative, 1 light = 10%
+        revs = "".join(f'<span class="{"on " + ("g" if i < 3 else "a" if i < 6 else "n") if i < lit else ""}">'
+                       "</span>" for i in range(10))
+        fin = pred.actual_finish
+        finish = (f'<span class="bb-chip{f" p{fin}" if fin in (1, 2, 3) else ""}">P{fin}</span>' if fin
+                  else "unknown")
+        st.html(f'<div class="bb-tiles">'
+                f'<div class="bb-tile"><div class="lab">Podium probability</div>'
+                f'<div class="val">{pred.probability * 100:.1f}%</div><div class="bb-revs" aria-hidden="true">{revs}'
+                f'</div></div>'
+                f'<div class="bb-tile"><div class="lab">Predicted class</div>'
+                f'<div class="bb-class{" podium" if pred.label == "podium" else ""}">{esc(pred.label)}</div></div>'
+                f'<div class="bb-tile"><div class="lab">Threshold (M1)</div>'
+                f'<div class="val">{pred.threshold * 100:.1f}%</div></div>'
+                f'<div class="bb-tile"><div class="lab">Actual finish</div><div class="val">{finish}</div></div>'
+                "</div>")
         left, right = st.columns(2)
-        with left.container(border=True):
-            st.markdown("**Local explanation (SHAP, live for this row)**")
+        with left, st.container(key="bb_panel_shap"):
+            st.html('<div class="bb-strip">Local explanation (SHAP, live for this row)</div>')
             contrib = pd.DataFrame(pred.__dict__["all_contributions"], columns=["feature", "shap"])
             contrib["label"] = contrib.feature.map(lambda f: info[f].label)
             contrib["pp"] = contrib.shap * 100
@@ -366,8 +496,12 @@ else:
                 x=alt.X("pp:Q", title="Contribution (percentage points)"),
                 y=alt.Y("label:N", sort=None, title=None),
                 color=alt.Color("direction:N", scale=alt.Scale(domain=["pushes up", "pushes down"],
-                                                               range=["#2E7D32", "#C62828"]), legend=None),
+                                                               range=[T["ok"], T["accent"]]), legend=None),
                 tooltip=["label", alt.Tooltip("pp:Q", format="+.2f")])
+            chart = chart.properties(background="transparent").configure_axis(
+                labelColor=T["text"], titleColor=T["muted"], gridColor=T["border"], domainColor=T["strong"],
+                tickColor=T["strong"], labelFont="Titillium Web", titleFont="Titillium Web",
+                labelFontSize=12).configure_view(stroke=None)
             st.altair_chart(chart, alt="SHAP contributions of the top 10 features")
             st.caption(f"Baseline {pred.__dict__['base_value'] * 100:.1f}% + contributions = "
                        f"{pred.probability * 100:.1f}%. A contribution is what the model relies on, not a cause.")
@@ -375,8 +509,9 @@ else:
                 lime = pd.DataFrame(P.lime_contributions(pred.features), columns=["condition", "weight"])
                 st.altair_chart(alt.Chart(lime).mark_bar().encode(x="weight:Q", y=alt.Y("condition:N", sort=None)),
                                 alt="LIME weights")
-        with right.container(border=True):
-            st.markdown(f"**Explanation** - `{exp.model}`")
+        with right, st.container(key="bb_panel_explain"):
+            st.html(f'<div class="bb-strip">Explanation <span class="bb-mono bb-plain">- {esc(exp.model)}</span>'
+                    "</div>")
             if exp.api_error:
                 st.error("API connection error")
                 st.markdown(exp.fallback_text)
@@ -388,3 +523,6 @@ else:
                     st.markdown(f"`{r.template_id}`")
                     st.dataframe(pd.DataFrame([{k: v for k, v in row.items() if not k.startswith("_")}
                                                for row in r.rows]), hide_index=True, alt=r.template_id)
+
+# --------------------------------------------------------------------------- entity cache (both views)
+draw_cache()     # a run that handled a chat message drew it right after processing, then reran before this line
