@@ -219,6 +219,8 @@ def render_trace(turn: Turn, idx: int):
         rows = [{"slot": k, "value": str(v), "id": str(ents.values.get(k, "")), "from cache": k in ents.from_cache}
                 for k, v in ents.names.items()]
         c_ent.dataframe(pd.DataFrame(rows), hide_index=True, alt="Extracted entities")
+        if getattr(ents, "corrections", None):
+            c_ent.caption("Spelling corrected: " + ", ".join(f"“{a}” → {b}" for a, b in ents.corrections.items()))
     if ret is None:
         return
     st.markdown(f"**Template:** `{ret.template_id}`")
@@ -278,6 +280,8 @@ def driver_code(meta: dict) -> str:
 
 def render_turn(turn: Turn, idx: int):
     st.html('<span class="bb-badge">BOX BOX</span>')
+    if turn.entities is not None and getattr(turn.entities, "corrections", None):
+        st.caption("I read " + ", ".join(f"“{a}” as {b}" for a, b in turn.entities.corrections.items()) + ".")
     if turn.status in ("clarify", "rephrase"):
         st.markdown(turn.clarifying_question)
         return

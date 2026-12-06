@@ -33,6 +33,7 @@ class Entities:
     ambiguous: dict[str, list[dict]] = field(default_factory=dict)
     # e.g. {"driver": [{"id": 30, "name": "Michael Schumacher"}, {"id": 854, "name": "Mick Schumacher"}]}
     from_cache: list[str] = field(default_factory=list)         # slots reused from the session cache
+    corrections: dict[str, str] = field(default_factory=dict)   # misspelt word -> name used, e.g. {"Hamiltn": "Lewis Hamilton"}
 
     @property
     def needs_clarification(self) -> bool:

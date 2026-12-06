@@ -223,11 +223,11 @@ or year ranges."
 parameters: `driver`, `driver_b`, `constructor`, `circuit`, `race`, `season`, `year_from`, `year_to`, plus
 `metric` (which question inside the intent).
 
-**Where:** `extract()` at [entities.py:288](../../f1rag/entities.py#L288); the slot list shared with the
+**Where:** `extract()` at [entities.py:346](../../f1rag/entities.py#L346); the slot list shared with the
 templates is `ENTITY_SLOTS` at [intents.py:3](../../intents.py#L3); years in `parse_years()`
-[entities.py:162](../../f1rag/entities.py#L162); races in `resolve_race()`
-[entities.py:253](../../f1rag/entities.py#L253); the metric in `detect_metric()`
-[entities.py:82](../../f1rag/entities.py#L82).
+[entities.py:220](../../f1rag/entities.py#L220); races in `resolve_race()`
+[entities.py:311](../../f1rag/entities.py#L311); the metric in `detect_metric()`
+[entities.py:84](../../f1rag/entities.py#L84).
 
 ### R9. Full name or surname; team aliases; circuit name or city
 
@@ -241,7 +241,7 @@ accent-free and space-free.
 `"mercedesamg": 131`), `CIRCUIT_ALIASES` [gazetteer.py:50](../../f1rag/gazetteer.py#L50), `GP_ALIASES`
 [gazetteer.py:64](../../f1rag/gazetteer.py#L64), `norm()` / `compact()`
 [gazetteer.py:18-28](../../f1rag/gazetteer.py#L18-L28), `load()` [gazetteer.py:144](../../f1rag/gazetteer.py#L144),
-`scan()` [entities.py:115](../../f1rag/entities.py#L115).
+`scan()` [entities.py:170](../../f1rag/entities.py#L170).
 
 ### R10. Missing entity or several matching drivers: ask, don't guess
 
@@ -252,12 +252,12 @@ accent-free and space-free.
 them in `Entities.ambiguous`. Required slots that are absent go into `Entities.missing`. The pipeline turns
 both into a clarifying question.
 
-**Where:** `_resolve_people()` [entities.py:227-250](../../f1rag/entities.py#L227-L250); `ambiguous` is filled
-at [entities.py:323](../../f1rag/entities.py#L323) (drivers), [:329](../../f1rag/entities.py#L329) (teams),
-[:344](../../f1rag/entities.py#L344) (circuits), [:403](../../f1rag/entities.py#L403) (races); `missing` at
-[entities.py:422-430](../../f1rag/entities.py#L422-L430); the question is built by `clarifying_question()`
+**Where:** `_resolve_people()` [entities.py:285-308](../../f1rag/entities.py#L285-L308); `ambiguous` is filled
+at [entities.py:381](../../f1rag/entities.py#L381) (drivers), [:387](../../f1rag/entities.py#L387) (teams),
+[:402](../../f1rag/entities.py#L402) (circuits), [:461](../../f1rag/entities.py#L461) (races); `missing` at
+[entities.py:480-488](../../f1rag/entities.py#L480-L488); the question is built by `clarifying_question()`
 [pipeline.py:171](../../f1rag/pipeline.py#L171); the user's reply is matched by `resolve_choice()`
-[entities.py:269](../../f1rag/entities.py#L269).
+[entities.py:327](../../f1rag/entities.py#L327).
 
 ### R11. Prediction values from the chat (shared with Section 5)
 
@@ -269,11 +269,11 @@ prediction view and fills each input field with the matching entity extracted fr
 "N-place penalty" and "pit lane start" are read too. `is_what_if()` marks hypothetical questions, whose
 unknowns get defaults instead of being asked.
 
-**Where:** `parse_prediction_features()` [entities.py:204](../../f1rag/entities.py#L204), `is_what_if()`
-[entities.py:198](../../f1rag/entities.py#L198).
+**Where:** `parse_prediction_features()` [entities.py:262](../../f1rag/entities.py#L262), `is_what_if()`
+[entities.py:256](../../f1rag/entities.py#L256).
 
 *(The session entity cache and showing it in the interface belong to Member 4, but they use my
-`extract(..., cache, is_followup)` and `merge_into_cache()` at [entities.py:449](../../f1rag/entities.py#L449).)*
+`extract(..., cache, is_followup)` and `merge_into_cache()` at [entities.py:516](../../f1rag/entities.py#L516).)*
 
 ---
 
@@ -311,9 +311,9 @@ Example entry, from [intents.py](../../intents.py):
 |---|---|---|---|
 | `row` | Which row of the brief's intent table this covers | the report, the docs | The brief requires at least one intent per table row. |
 | `description` | One-line meaning | the LLM prompt ("Detected intent: driver_stats - A driver's points…") in [answer.py](../../f1rag/answer.py) | The brief's context must include "the detected intent". The description tells the model what is expected, not just a label. |
-| `required` | Slots that must be filled before querying | `extract()`: absent ones go into `Entities.missing` → clarifying question ([entities.py:423-430](../../f1rag/entities.py#L423-L430)) | The brief: ask if a required entity is missing. Without a driver the query is meaningless. |
-| `optional` | Slots that narrow the answer | `extract()` only keeps relevant slots ([entities.py:294](../../f1rag/entities.py#L294)); cache reuse ([entities.py:365-373](../../f1rag/entities.py#L365-L373)) | No year = career; "in 2019" = one season; "between 2014 and 2021" = a range; "at Monaco" = the circuit template. One intent covers all of them. |
-| `metrics` | The questions inside the family | `detect_metric()` with `METRIC_RULES` ([entities.py:38](../../f1rag/entities.py#L38)) | The template returns all columns; the metric tells the LLM which one was asked, and the correctness metric scores only that column. |
+| `required` | Slots that must be filled before querying | `extract()`: absent ones go into `Entities.missing` → clarifying question ([entities.py:481-488](../../f1rag/entities.py#L481-L488)) | The brief: ask if a required entity is missing. Without a driver the query is meaningless. |
+| `optional` | Slots that narrow the answer | `extract()` only keeps relevant slots ([entities.py:352](../../f1rag/entities.py#L352)); cache reuse ([entities.py:423-431](../../f1rag/entities.py#L423-L431)) | No year = career; "in 2019" = one season; "between 2014 and 2021" = a range; "at Monaco" = the circuit template. One intent covers all of them. |
+| `metrics` | The questions inside the family | `detect_metric()` with `METRIC_RULES` ([entities.py:40](../../f1rag/entities.py#L40)) | The template returns all columns; the metric tells the LLM which one was asked, and the correctness metric scores only that column. |
 | `hops` | The graph path walked | documentation and report | The brief needs at least 3 intents crossing 2+ hops (Result→Race→Season, Result→Race→Circuit). |
 | `new_vs_m2` | New compared with the 5 M2 queries? | the report and `python intents.py` | The brief needs at least 6 of 10 new. driver_stats is honestly marked **partly**. |
 | `examples` | Four different questions | qualitative sheet, report, demos | The brief: "4 different questions, not 4 paraphrases". |
@@ -619,15 +619,15 @@ used for ambiguity handling.
 * `compact()`: `norm()` without spaces. "Red Bull", "red-bull" and "redbull" all → "redbull". That is how
   the brief's "redbull" / "mercedes amg" examples match.
 
-## 6.3 Step by step through `extract()` ([entities.py:288-446](../../f1rag/entities.py#L288-L446))
+## 6.3 Step by step through `extract()` ([entities.py:346-513](../../f1rag/entities.py#L346-L513))
 
-**Step 0: which slots matter for this intent** ([entities.py:293-298](../../f1rag/entities.py#L293-L298)).
+**Step 0: which slots matter for this intent** ([entities.py:351-356](../../f1rag/entities.py#L351-L356)).
 `relevant` = the intent's `required` + `optional` from `intents.py` (race intents also get `season` and
 `gp`). Anything else found is dropped at the end, so "Hamilton" in a circuit question doesn't leak into the
 query.
 
-**Step 1: scan for names** (`scan()`, [entities.py:115-158](../../f1rag/entities.py#L115-L158)).
-* The message is split into accent-free tokens (`_tokens()`, [entities.py:100](../../f1rag/entities.py#L100)).
+**Step 1: scan for names** (`scan()`, [entities.py:170-216](../../f1rag/entities.py#L170-L216)).
+* The message is split into accent-free tokens (`_tokens()`, [entities.py:155](../../f1rag/entities.py#L155)).
 * Every phrase of **4, 3, 2 and 1 words** is looked up in the driver, team, circuit and GP tables.
 * **Longest match wins:** candidates are sorted by length first, so "Red Bull Racing" beats "Red Bull", and
   "Max Verstappen" beats "Max".
@@ -635,13 +635,13 @@ query.
   so both are kept.
 * Team names are only scanned for team intents (constructor, head-to-head, pit stops). Otherwise "Williams"
   in "Which driver…" can't be mistaken for a team.
-* **Common-word gate** (`_gated()`, [entities.py:108-112](../../f1rag/entities.py#L108-L112)): surnames that
+* **Common-word gate** (`_gated()`, [entities.py:163-167](../../f1rag/entities.py#L163-L167)): surnames that
   are ordinary words (`COMMON_WORDS`: Driver, Hill, May, Force, Will, Power, Max…) only count when written
   with a capital letter mid-sentence, or as a full name. So "Which driver gained…" no longer finds Paddy
   Driver, but "Damon Hill" and "… did Hill win" still work.
-* 3-letter codes ("HAM") count only in capitals ([entities.py:138-140](../../f1rag/entities.py#L138-L140)).
+* 3-letter codes ("HAM") count only in capitals ([entities.py:193-195](../../f1rag/entities.py#L193-L195)).
 
-**Step 2: years** (`parse_years()`, [entities.py:162-182](../../f1rag/entities.py#L162-L182)).
+**Step 2: years** (`parse_years()`, [entities.py:220-240](../../f1rag/entities.py#L220-L240)).
 
 | Text | Result |
 |---|---|
@@ -654,9 +654,9 @@ query.
 | "the 1990s" | `{year_from: 1990, year_to: 1999}` |
 
 The limits 1950 and 2024 come from `DATA_YEARS` in config. On a follow-up or a pronoun question with no year,
-the cached years are used to narrow names ([entities.py:309-310](../../f1rag/entities.py#L309-L310)).
+the cached years are used to narrow names ([entities.py:367-368](../../f1rag/entities.py#L367-L368)).
 
-**Step 3: people and teams** (`_resolve_people()`, [entities.py:227-250](../../f1rag/entities.py#L227-L250)),
+**Step 3: people and teams** (`_resolve_people()`, [entities.py:285-308](../../f1rag/entities.py#L285-L308)),
 in three filters:
 1. **Narrow by year:** keep only candidates who raced in the years asked about. For a year after the data
    (2025), use 2024, so "Verstappen" means Max, not Jos.
@@ -665,20 +665,20 @@ in three filters:
 3. **Still more than one?** → `('ambiguous', [ids])`, put in `Entities.ambiguous` with names.
 
 For head_to_head, two drivers fill `driver` and `driver_b`
-([entities.py:315-323](../../f1rag/entities.py#L315-L323)). In a follow-up like "What about Sainz?" after a
+([entities.py:373-381](../../f1rag/entities.py#L373-L381)). In a follow-up like "What about Sainz?" after a
 head-to-head, the new name replaces only the second driver.
 
-**Step 4: places** ([entities.py:331-344](../../f1rag/entities.py#L331-L344)).
+**Step 4: places** ([entities.py:389-402](../../f1rag/entities.py#L389-L402)).
 * A GP name followed by "Grand Prix"/"GP" is **explicit** and always kept. A bare GP name ("Monza") is kept as
   a GP only if there is a season, otherwise it is a circuit.
 * A circuit with several ids that the intent needs → ambiguous.
 
-**Step 5: metric** ([entities.py:346-351](../../f1rag/entities.py#L346-L351)). `detect_metric()` runs the
-intent's ordered regex list (`METRIC_RULES`, [entities.py:38-75](../../f1rag/entities.py#L38-L75)); the first
+**Step 5: metric** ([entities.py:404-409](../../f1rag/entities.py#L404-L409)). `detect_metric()` runs the
+intent's ordered regex list (`METRIC_RULES`, [entities.py:40-77](../../f1rag/entities.py#L40-L77)); the first
 match wins (e.g. "podium" → `podiums`, "average" → `avg_finish`). A follow-up with no metric word keeps the
 previous metric, so "And in 2020?" asks the same thing. No match → the intent's default (`DEFAULT_METRIC`).
 
-**Step 6: reuse the session cache** ([entities.py:353-384](../../f1rag/entities.py#L353-L384)).
+**Step 6: reuse the session cache** ([entities.py:411-442](../../f1rag/entities.py#L411-L442)).
 * `reuse(slot)` copies a slot from the cache **only if this message did not name it**, and records it in
   `from_cache`.
 * On a follow-up: required slots, the slots named in the last turn, and the GP are reused.
@@ -686,24 +686,24 @@ previous metric, so "And in 2020?" asks the same thing. No match → the intent'
 * A new year replaces the whole time group (season vs range).
 * This is how the brief's four examples work (see 6.5).
 
-**Step 7: race resolution** ([entities.py:386-405](../../f1rag/entities.py#L386-L405)), for race_result,
+**Step 7: race resolution** ([entities.py:444-463](../../f1rag/entities.py#L444-L463)), for race_result,
 pit_stops, qualifying_grid and podium_prediction:
-* GP key + year → raceId (`resolve_race()`, [entities.py:253-266](../../f1rag/entities.py#L253-L266)).
+* GP key + year → raceId (`resolve_race()`, [entities.py:311-324](../../f1rag/entities.py#L311-L324)).
 * **Renamed events:** if the GP name wasn't used that year, fall back to the circuit the event used. "2021
   Brazilian GP" → the São Paulo GP (raceId 1071).
 * Circuit + year also works ("at Monza in 2021" → the 2021 Italian GP).
 * No year → no race → `missing: ["race"]` → "Which year's Monaco Grand Prix do you mean?".
 
-**Step 8: team changes need two seasons** ([entities.py:407-411](../../f1rag/entities.py#L407-L411)).
+**Step 8: team changes need two seasons** ([entities.py:465-469](../../f1rag/entities.py#L465-L469)).
 "Which drivers changed teams in 2021?" becomes 2020→2021.
 
-**Step 9: drop unused slots, read prediction values** ([entities.py:413-420](../../f1rag/entities.py#L413-L420)).
+**Step 9: drop unused slots, read prediction values** ([entities.py:471-478](../../f1rag/entities.py#L471-L478)).
 
-**Step 10: missing required slots** ([entities.py:422-430](../../f1rag/entities.py#L422-L430)). Each `required`
+**Step 10: missing required slots** ([entities.py:480-488](../../f1rag/entities.py#L480-L488)). Each `required`
 slot not found and not ambiguous goes into `missing`. Special cases: season_history accepts a year range
 instead of a season; qualifying_grid needs a race **or** a driver.
 
-**Step 11: display names** ([entities.py:432-445](../../f1rag/entities.py#L432-L445)) for the trace, e.g.
+**Step 11: display names** ([entities.py:490-503](../../f1rag/entities.py#L490-L503)) for the trace, e.g.
 `race` → "2019 Monaco Grand Prix".
 
 ## 6.4 Real outputs (run on the current code)
@@ -747,13 +747,76 @@ brief's list.
 * "Who won the Monaco Grand Prix?" → *"Which year's Monaco Grand Prix do you mean?"* → reply "2019" → answered
   for the 2019 Monaco Grand Prix.
 
-The reply is matched by `resolve_choice()` ([entities.py:269-284](../../f1rag/entities.py#L269-L284)): a
+The reply is matched by `resolve_choice()` ([entities.py:327-342](../../f1rag/entities.py#L327-L342)): a
 number or ordinal ("2", "the second one"), a full name, or a word only one candidate has ("Michael").
 
-## 6.7 Known limits (say these honestly)
+## 6.7 Misspelt names: spelling correction
+
+**The problem:** before this, a misspelt name matched nothing. "How many podiums did Hamiltn get in 2019?"
+gave "Which driver do you mean?" with no options, and "Ferari" wasn't recognised as a team, so the question
+was even routed to the wrong intent.
+
+**The approach: correct only when it is safe, and always tell the user.**
+
+1. **Exact matching first.** Spelling correction only looks at words that matched **nothing** exactly. A
+   correctly spelt name is never touched.
+2. **Only words of 5+ letters.** Short words are too easy to confuse ("Hill" / "Hull").
+3. **Never "correct" an ordinary word.** Words from the example bank and the intents' examples, plus
+   `COMMON_WORDS`, are skipped, so "podiums" or "season" can never turn into a driver.
+4. **Close match only.** The word is compared with every single-word name key (driver surnames, team names,
+   circuit names and cities, GP names; 1,021 keys) using `difflib` similarity. It must reach **0.85**
+   ("hamiltn" vs "hamilton" = 0.93).
+5. **No tie.** If two different names are equally close, nothing is corrected (we don't guess).
+6. **The corrected name then goes through the normal rules.** So year narrowing, the 10% rule and the
+   ambiguity question still apply. "Schumaher" is corrected to "Schumacher" and then still asks *which*
+   Schumacher.
+7. **Shown to the user.** The answer starts with *"I read “Hamiltn” as Lewis Hamilton."*, and the trace
+   shows *"Spelling corrected: “Hamiltn” → Lewis Hamilton"*. If the correction is wrong, the user sees it
+   immediately.
+
+**Where:**
+* Settings `FUZZY_CUTOFF = 0.85`, `FUZZY_MIN_LEN = 5`: [entities.py:105-106](../../f1rag/entities.py#L105-L106).
+* The name keys and the protected vocabulary: `_fuzzy_tables()` [entities.py:110-127](../../f1rag/entities.py#L110-L127).
+* The correction: `_fuzzy_spans()` [entities.py:130-152](../../f1rag/entities.py#L130-L152).
+* Called inside `scan()` after exact matching, only on uncovered words:
+  [entities.py:196-198](../../f1rag/entities.py#L196-L198).
+* Recorded in `Entities.corrections` (new field in [contracts.py](../../contracts.py)):
+  [entities.py:504-512](../../f1rag/entities.py#L504-L512).
+* Shown in the app: `render_turn()` and `render_trace()` in [app.py](../../app.py).
+
+**Real results:**
+
+| Misspelt question | Result |
+|---|---|
+| How many podiums did **Hamiltn** get in 2019? | Lewis Hamilton → answered |
+| How many points did **Ferari** score in 2019? | Ferrari → constructor_performance, answered |
+| Where is the **Silverstne** circuit? | Silverstone Circuit → answered |
+| How many wins did **Verstapen** get in 2023? | Max Verstappen → answered |
+| Who won the 2019 **Germn** Grand Prix? | German GP → 2019 German Grand Prix, answered |
+| How reliable was **Wiliams** between 2014 and 2021? | Williams → answered |
+| Who finished ahead more often, **Noris** or Ricciardo at McLaren? | Lando Norris → answered |
+| Who has won the most races at **Interlgos**? | Interlagos circuit → answered |
+| Predict **Leclrc** at the 2024 Monaco Grand Prix | Charles Leclerc → prediction view |
+| How many wins did **Schumaher** have? | corrected to Schumacher, then the 3-way "which one?" question |
+
+**Safety check (no false corrections):** on 174 correctly spelt questions (the intent test set, the QA test
+set, the 40 examples, and 16 new questions full of ordinary F1 words such as "rookie", "consistent",
+"overtakes", "manufacturer"), **0 words were corrected**. Intent accuracy (0.986), QA (36/36) and the 40
+examples (40/40) are unchanged.
+
+**Why this approach and not others:**
+* *Correct everything to the closest name:* would turn ordinary words into drivers.
+* *Ask "Did you mean Hamilton?" every time:* an extra turn for an obvious typo. We show the correction
+  instead, and the user can rephrase if it's wrong.
+* *A large spell-checker:* doesn't know F1 names. Our list of candidates is exactly the names in the graph.
+
+**Limits:** only single words are corrected ("Lewis Hamiltn" works through the surname; a misspelt
+two-word circuit name like "Albert Prak" doesn't). Words under 5 letters aren't corrected.
+
+## 6.8 Known limits (say these honestly)
 
 * Only the hand-written nicknames are known ("checo", "the iceman"); others aren't.
-* Misspellings are not corrected ("Hamiltn" finds nothing → the intent's required slot is missing → we ask).
+* Misspellings: only single words of 5+ letters with a close, unique match are corrected (6.7).
 * Masking for the embedding uses the same scanner, so "France" in "capital of France" is masked as `GP` (the
   French GP). Harmless there, because the out-of-scope pattern decides that question.
 * "Pit lane start" is read only in the "pit lane start" / "starting from the pit lane" forms.
@@ -813,6 +876,11 @@ spelling variants become the same id; the templates match on ids.
 **"Show me a reworded question working."** "Which drivers swapped teams between 2020 and 2021?": rules 1.5
 (would ask to rephrase), embedding 0.933 season_history, hybrid uses it.
 
+**"Can you handle misspellings?"** Yes, carefully: a word that matches nothing exactly, has 5+ letters, and is
+not an ordinary word is compared with the 1,021 name keys; it is corrected only if it is at least 0.85
+similar and no other name is equally close. The user is told ("I read “Hamiltn” as Lewis Hamilton"), and the
+corrected name still goes through the ambiguity rules. 0 false corrections on 174 correct questions (6.7).
+
 **"Show me ask-instead-of-guess."** "Schumacher's wins" (numbered list), "Who won at Monaco?" (asks which year),
 "Who was quickest off the line at Monza in 2020?" (embedding 0.589 vs 0.578, too close → rephrase).
 
@@ -848,7 +916,7 @@ Every edit made during the Member 1 preparation, in order:
 3. **New queries `season.most_podiums` and `season.most_wins`** in [templates.py](../../f1rag/templates.py), with
    routing. "Who got the most podiums in 2005?" now returns Alonso with 15 (it used to get the points-leader
    rows).
-4. **Metric detection** for most podiums / most wins ([entities.py:71-72](../../f1rag/entities.py#L71-L72)), and
+4. **Metric detection** for most podiums / most wins ([entities.py:73-74](../../f1rag/entities.py#L73-L74)), and
    the correctness metric knows the new columns ([eval/metrics.py](../../eval/metrics.py)).
 5. **Rule changes** in [classify.py](../../f1rag/classify.py):
    * new season_history pattern for "most podiums / most wins" ([classify.py:77](../../f1rag/classify.py#L77));
@@ -862,11 +930,16 @@ Every edit made during the Member 1 preparation, in order:
 8. **Pattern bug fixed:** race_result's `won the` no longer matches "won the most"
    ([classify.py:58](../../f1rag/classify.py#L58)).
 9. **Docs updated:** report §2 template list, Member 2's "6 new" row, this file.
+10. **Spelling correction for names** (section 6.7): `_fuzzy_tables()` and `_fuzzy_spans()` in
+    [entities.py](../../f1rag/entities.py), called from `scan()`; new `Entities.corrections` field in
+    [contracts.py](../../contracts.py); the correction is shown above the answer and in the trace in
+    [app.py](../../app.py). 9 of 10 misspelt test questions are now answered directly; the 10th
+    ("Schumaher") is corrected and then asks which Schumacher, as it should.
 
 **Earlier in the project (also Member 1 code):**
-* what-if detection `is_what_if()` and "started P1" read as grid 1 ([entities.py:198-212](../../f1rag/entities.py#L198-L212));
+* what-if detection `is_what_if()` and "started P1" read as grid 1 ([entities.py:256-270](../../f1rag/entities.py#L256-L270));
 * what-if wording routes to prediction (`PREDICT_RE` "what if … starts / pole / P1");
-* a 2025 question narrows names to 2024 drivers ([entities.py:236-239](../../f1rag/entities.py#L236-L239)).
+* a 2025 question narrows names to 2024 drivers ([entities.py:294-297](../../f1rag/entities.py#L294-L297)).
 
 **Results after all changes:**
 
@@ -877,3 +950,4 @@ Every edit made during the Member 1 preparation, in order:
 | QA test set (`eval_qa`) | 36/36 |
 | 40 example questions in `intents.py` | 40/40 to the right intent and query |
 | `python intents.py` | 10 intents, 6 new |
+| Misspelt names | 10/10 handled (9 answered, 1 correctly asks which Schumacher); 0 false corrections on 174 correct questions |

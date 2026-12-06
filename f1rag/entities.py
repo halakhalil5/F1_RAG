@@ -19,8 +19,10 @@ replaces only the slots the new message names. Besides the ENTITY_SLOTS, the cac
 """
 from __future__ import annotations
 
+import difflib
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 
 from contracts import Entities
 from intents import INTENTS
@@ -95,6 +97,59 @@ class Span:
     kind: str          # driver | constructor | circuit | gp
     ids: frozenset     # ids, or {key} for gp
     explicit: bool = False   # gp followed by "Grand Prix"/"GP"
+    typed: str | None = None  # set when found by spelling correction: the word the user typed
+    fixed: str | None = None  # ... and the name key it was corrected to
+
+
+# --------------------------------------------------------------------------- spelling correction
+FUZZY_CUTOFF = 0.85      # difflib similarity a misspelt name must reach ("hamiltn" ~ "hamilton" = 0.93)
+FUZZY_MIN_LEN = 5        # shorter words are too easy to confuse ("hill" / "hull")
+
+
+@lru_cache(maxsize=1)
+def _fuzzy_tables() -> tuple[dict[str, set[str]], frozenset]:
+    """Single-word name keys (>= 5 letters) -> the kinds they belong to, and the ordinary words that must
+    never be "corrected" into a name (words of the example bank and the intents' examples)."""
+    g = load()
+    kinds: dict[str, set[str]] = {}
+    for kind, index in (("driver", g.driver_index), ("circuit", g.circuit_index),
+                        ("constructor", g.constructor_index)):
+        for k in index:
+            if " " not in k and len(k) >= FUZZY_MIN_LEN:
+                kinds.setdefault(k, set()).add(kind)
+    for k in set(g.race_keys) | set(GP_ALIASES):
+        if " " not in k and len(k) >= FUZZY_MIN_LEN:
+            kinds.setdefault(k, set()).add("gp")
+    from .intent_bank import BANK
+    vocab = set(COMMON_WORDS)
+    for text in [q for v in BANK.values() for q in v] + [q for v in INTENTS.values() for q in v["examples"]]:
+        vocab |= set(re.findall(r"[a-z]+", text.lower()))
+    return kinds, frozenset(vocab - set(kinds))
+
+
+def _fuzzy_spans(orig: list[str], toks: list[str], covered: set[int], g: Gazetteer) -> list[Span]:
+    """Spelling correction for single words that matched nothing: the closest name key if it is at least
+    FUZZY_CUTOFF similar and no other key is as close (otherwise the word is left alone)."""
+    kinds, vocab = _fuzzy_tables()
+    out = []
+    for i, w in enumerate(toks):
+        if i in covered or len(w) < FUZZY_MIN_LEN or w.isdigit() or w in vocab or w in kinds:
+            continue
+        scored = sorted(((difflib.SequenceMatcher(None, w, k).ratio(), k) for k in
+                         difflib.get_close_matches(w, kinds, n=3, cutoff=FUZZY_CUTOFF)), reverse=True)
+        if not scored or (len(scored) > 1 and scored[1][0] == scored[0][0] and scored[1][1] != scored[0][1]):
+            continue                                     # nothing close, or two names equally close
+        key = scored[0][1]
+        for kind in kinds[key]:
+            ids = {"driver": g.driver_index, "circuit": g.circuit_index,
+                   "constructor": g.constructor_index}.get(kind, {}).get(key)
+            if kind == "gp":
+                ids = {key if key in g.race_keys else GP_ALIASES[key]}
+            if ids:
+                nxt = " ".join(toks[i + 1:i + 3])
+                explicit = kind == "gp" and (nxt.startswith("grand prix") or nxt.split(" ")[0:1] == ["gp"])
+                out.append(Span(i, i + 1, kind, frozenset(ids), explicit, typed=orig[i], fixed=key))
+    return out
 
 
 def _tokens(message: str) -> tuple[list[str], list[str]]:
@@ -138,6 +193,9 @@ def scan(message: str, intent: str | None, g: Gazetteer) -> list[Span]:
     for i, o in enumerate(orig):
         if len(o) == 3 and o.isupper() and o in g.driver_codes:
             cands.append(Span(i, i + 1, "driver", frozenset(g.driver_codes[o])))
+    # words that matched nothing: try spelling correction ("Hamiltn" -> Hamilton, "Ferari" -> Ferrari)
+    covered = {j for c in cands for j in range(c.start, c.end)}
+    cands += _fuzzy_spans(orig, toks, covered, g)
 
     ctor_first = intent in CTOR_INTENTS
     prio = {"gp": 0, "circuit": 1, "constructor": 2 if ctor_first else 3, "driver": 3 if ctor_first else 2}
@@ -443,6 +501,15 @@ def extract(message: str, intent: str, cache: dict | None = None, is_followup: b
             names[slot] = str(v)
         elif slot == "gp":
             names[slot] = f"{v.title()} Grand Prix"
+    # ---------------- spelling corrections actually used (shown to the user and in the trace)
+    used_ids = {vals.get(k) for k in ("driver", "driver_b", "constructor", "circuit")} | {vals.get("gp")}
+    for s in spans:
+        if s.typed and (set(s.ids) & used_ids or s.kind in {k for k in ents.ambiguous}):
+            i = next(iter(s.ids & used_ids), next(iter(s.ids)))
+            ents.corrections[s.typed] = {"driver": g.driver_name, "constructor": g.constructor_name,
+                                         "circuit": lambda c: g.circuits[c]["name"],
+                                         "gp": lambda k: f"{k.title()} Grand Prix"}[s.kind](i) \
+                if len(s.ids) == 1 or s.ids & used_ids else s.fixed.title()   # ambiguous: "Schumacher"
     return ents
 
 
