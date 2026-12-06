@@ -120,7 +120,7 @@ The model didn't find a strong influence from the team's performance, as they ha
 
 The model didn't find a significant impact from the constructor's performance, as they have a 2022 season finish of 20 points and a 2023 season finish of 2 points.
 
-Alexander Albon's actual finish in the 2023 British Grand Prix was 8th place.",0.0,0.0,['team_mech_dnf_rate_last5'],"['q1_gap_pct', 'grid', 'quali_position']",False,1.0,0.395,1270,272
+Alexander Albon's actual finish in the 2023 British Grand Prix was 8th place.",0.0,0.0,['team_mech_dnf_rate_last5'],"['q1_gap_pct', 'grid', 'quali_position']",False,0.0,0.395,1270,272
 Predict Albon at the 2023 British Grand Prix,Alexander Albon,2023 British Grand Prix,0.0529,no podium,8,groq:openai/gpt-oss-20b,False,"The model predicted that Alexander Albon had only a 5.3 % chance of finishing on the podium at the 2023 British Grand Prix, well below the 40.2 % decision threshold, so it classified him as “no podium.”  
 The prediction was nudged up by the model giving weight to a small gap to the fastest Q1 time (+3.2 pp), a favourable average finish gap to his teammate over the last five races (+0.4 pp), a large number of career starts (+0.2 pp), and no grid‑penalty losses (+0.0 pp).  
 Conversely, the model counted against him by noting his starting grid slot of 8 (‑2.1 pp), his qualifying position of 8 (‑2.0 pp), and the fact that both his team and he had no podiums in the last five races (‑1.7 pp each).  
@@ -164,7 +164,7 @@ The model considered the team's performance at the Bahrain International Circuit
 
 In summary, the model considered the driver's inexperience, the driver's poor performance in the last race, and the team's recent winless streak. However, the model also noted the team's strong performance at the Bahrain International Circuit and the driver's 100% reliability rate in the last 5 races.
 
-The actual finish for Logan Sargeant in the 2024 Bahrain Grand Prix was 20th place.",0.3333333333333333,0.6666666666666666,"['drv_podium_last5', 'drv_starts_before', 'team_mech_dnf_rate_last5']","['grid', 'quali_position', 'drv_podium_last5']",False,1.0,0.464,1104,378
+The actual finish for Logan Sargeant in the 2024 Bahrain Grand Prix was 20th place.",0.3333333333333333,0.6666666666666666,"['drv_podium_last5', 'drv_starts_before', 'team_mech_dnf_rate_last5']","['grid', 'quali_position', 'drv_podium_last5']",False,0.0,0.464,1104,378
 Predict Sargeant at the 2024 Bahrain Grand Prix,Logan Sargeant,2024 Bahrain Grand Prix,0.014,no podium,20,groq:openai/gpt-oss-20b,False,"The model predicted that Logan Sargeant had only a 1.4 % chance of finishing on the podium at the 2024 Bahrain Grand Prix, well below the 40.2 % threshold needed to be classified as a podium‑likely driver.  
 The prediction was pulled down mainly by his starting grid position (18th) and qualifying position (18th), each reducing the probability by about 3 percentage points.  The model also counted his lack of recent podiums and his team’s low recent podium rate, each subtracting roughly 1.2–1.3 percentage points.  
 On the upside, the model gave a small boost for the fact that this was the season opener (+0.2 pp) and that he had no standing yet this season (+0.1 pp).  

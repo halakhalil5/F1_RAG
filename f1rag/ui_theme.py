@@ -11,7 +11,7 @@ from __future__ import annotations
 import base64
 import html
 
-LIGHT, DARK = "Light (B2)", "Dark (B)"
+LIGHT, DARK = "Light", "Dark"
 
 THEMES = {
     LIGHT: dict(base="light", bg="#F4F4F1", header="#FFFFFF", panel="#FFFFFF", inner="#F8F8F5", input="#F8F8F5",

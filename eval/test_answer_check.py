@@ -139,6 +139,45 @@ def test_common_words_are_not_names():
     assert check("Leclerc got 11 podiums in 2022; may the data speak for itself, a hill to climb.").passed
 
 
+# --------------------------------------------------------------------------- the percentage rule is for rates only
+WILLIAMS = ret([{"Constructor": "Williams", "Races": 21, "Points": 1, "Wins": 0, "Podiums": 0, "Reliability": 0.905}])
+WILLIAMS_ENTS = Entities(values={"constructor": 3, "season": 2019}, names={"constructor": "Williams", "season": "2019"})
+Q_WILLIAMS = "How did Williams do in 2019?"
+
+
+def test_count_of_one_does_not_allow_100():
+    c = check("Williams scored 100 points in 2019.", WILLIAMS, WILLIAMS_ENTS, Q_WILLIAMS)
+    assert not c.passed and c.extra_numbers == ["100"], c
+
+
+def test_rate_as_percentage_still_passes():
+    for text in ("Williams had a reliability of 90.5% in 2019.", "Williams had a reliability of 0.905 in 2019."):
+        assert check(text, WILLIAMS, WILLIAMS_ENTS, Q_WILLIAMS).passed, text
+
+
+def test_full_reliability_as_100_percent_passes():
+    r = ret([{"Constructor": "Mercedes", "Points": 500, "Reliability": 1.0}])
+    e = Entities(values={"constructor": 131, "season": 2019}, names={"constructor": "Mercedes", "season": "2019"})
+    assert check("Mercedes had 100% reliability in 2019.", r, e, "How reliable was Mercedes in 2019?").passed
+
+
+def test_one_win_passes_100_wins_flagged():
+    r = ret([{"Driver": "Charles Leclerc", "Wins": 1, "Podiums": 5}])
+    e = Entities(values={"driver": 844, "season": 2019}, names={"driver": "Charles Leclerc", "season": "2019"})
+    q = "How many wins did Leclerc get in 2019?"
+    assert check("Charles Leclerc got 1 win in 2019.", r, e, q).passed
+    c = check("Charles Leclerc got 100 wins in 2019.", r, e, q)
+    assert not c.passed and c.extra_numbers == ["100"], c
+
+
+def test_metric_faithfulness_same_rule():
+    from eval.metrics import faithful
+    ctx = A.build_context(Q_WILLIAMS, "constructor_performance", WILLIAMS_ENTS, WILLIAMS)
+    assert faithful("Williams scored 100 points in 2019.", ctx) == 0.0
+    assert faithful("Williams had a reliability of 90.5% in 2019.", ctx) == 1.0
+    assert faithful("Williams had a reliability of 0.905 in 2019.", ctx) == 1.0
+
+
 # --------------------------------------------------------------------------- retry / fallback flow in answer()
 class FakeModel:
     def __init__(self, *replies):

@@ -66,11 +66,21 @@ class CheckResult:
 
 
 # --------------------------------------------------------------------------- numbers
-def _forms(v: float) -> set[float]:
+# A 0-1 value may be written as a percentage only when it is a rate (Reliability 0.905 -> 90.5%), never for a
+# count: Points = 1 must not make "100 points" allowed.
+RATE_KEYS = ("reliab", "rate", "share", "pct", "percent")
+
+
+def is_rate(column: str) -> bool:
+    c = str(column).lower()
+    return any(k in c for k in RATE_KEYS)
+
+
+def _forms(v: float, rate: bool = False) -> set[float]:
     out = set()
     for x in (v, abs(v)):
         out |= {round(x, 4), round(x, 2), round(x, 1), float(round(x))}
-    if 0 <= v <= 1:                                            # a 0-1 rate written as a percentage
+    if rate and 0 <= v <= 1:                                   # a 0-1 rate written as a percentage
         p = v * 100
         out |= {round(p, 4), round(p, 2), round(p, 1), float(round(p))}
     return out
@@ -89,14 +99,15 @@ def _cell_values(v) -> list:
 def allowed_numbers(retrieval: Retrieval, entities: Entities, question: str) -> set[float]:
     rows = visible_rows(retrieval)
     vals: list[float] = [float(len(rows)), *map(float, DATA_YEARS)]
+    rates: list[float] = []                                    # numeric cells of rate columns
     for r in rows:
-        for cell in r.values():
+        for col, cell in r.items():
             for v in _cell_values(cell):
                 if isinstance(v, bool) or v is None:
                     continue
                 if isinstance(v, (int, float)):
                     if v == v:                                 # skip NaN
-                        vals.append(float(v))
+                        (rates if is_rate(col) else vals).append(float(v))
                 else:
                     vals += _nums_in(v)
     for slot in YEAR_SLOTS:                                    # years only - ids are not allowed as text
@@ -108,6 +119,8 @@ def allowed_numbers(retrieval: Retrieval, entities: Entities, question: str) -> 
     allowed: set[float] = set()
     for v in vals:
         allowed |= _forms(v)
+    for v in rates:
+        allowed |= _forms(v, rate=True)
     return allowed
 
 

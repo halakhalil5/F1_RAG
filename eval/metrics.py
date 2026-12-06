@@ -33,9 +33,11 @@ def numbers(text: str) -> list[float]:
     return out
 
 
-def _num_forms(v: float) -> set[float]:
+def _num_forms(v: float, rate: bool = True) -> set[float]:
+    """rate=False: a 0-1 value is a count or plain number (Points = 1), so v*100 is not one of its forms.
+    The default keeps the old behaviour for correctness (fact_present); allowed_numbers passes the flag."""
     forms = {round(v, 4), round(v, 2), round(v, 1), float(round(v))}
-    if 0 <= v <= 1:
+    if rate and 0 <= v <= 1:
         forms |= {round(v * 100, 1), float(round(v * 100)), round(v * 100, 2)}
     if abs(v) > 100:                                   # milliseconds -> seconds
         forms |= {round(v / 1000, 3), round(v / 1000, 2), round(v / 1000, 1)}
@@ -92,10 +94,43 @@ def correctness(answer: str, rows: list[dict], key_cols: list[str], top_n: int =
     return sum(fact_present(f, answer, ans_nums) for f in facts) / len(facts)
 
 
+# Only a rate may be written as a percentage (Reliability 0.905 -> 90.5%); Points = 1 must not allow "100".
+RATE_KEYS = ("reliab", "rate", "share", "pct", "percent")
+FEATURE_LINE = re.compile(r"^- (?P<label>.+?) = (?P<val>-?\d+(?:\.\d+)?) (?P<unit>\S*)")
+
+
+def _is_rate(name: str) -> bool:
+    n = name.lower()
+    return any(k in n for k in RATE_KEYS)
+
+
+def rate_values(context: str) -> list[float]:
+    """Values of rate columns in the context text: cells under a rate header of a results table (rows_table:
+    "| col | col |" header line, then data rows) and explanation feature lines "- label = value unit: ..."
+    whose label is a rate/share or whose unit is "0-1"."""
+    out, header = [], None
+    for line in (context or "").splitlines():
+        s = line.strip()
+        if s.startswith("|") and s.endswith("|"):
+            cells = [c.strip() for c in s.strip("|").split("|")]
+            if header is None:
+                header = cells                         # first line of a table = column names
+            else:
+                out += [v for col, cell in zip(header, cells) if _is_rate(col) for v in numbers(cell)]
+            continue
+        header = None
+        m = FEATURE_LINE.match(s)
+        if m and (_is_rate(m["label"]) or m["unit"] == "0-1"):
+            out.append(float(m["val"]))
+    return out
+
+
 def allowed_numbers(context: str) -> set[float]:
     allowed = {0.0, 1.0, 2.0, 3.0}                     # "one/first/top three" style small numbers
     for v in numbers(context):
-        allowed |= _num_forms(v)
+        allowed |= _num_forms(v, rate=False)
+    for v in rate_values(context):
+        allowed |= _num_forms(v, rate=True)
     return allowed
 
 
