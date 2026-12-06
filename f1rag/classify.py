@@ -10,7 +10,8 @@ import numpy as np
 from contracts import IntentResult
 from intents import INTENTS
 
-from .entities import YEAR_RE, scan
+from .config import DATA_YEARS
+from .entities import YEAR_RE, _years_set, parse_years, scan
 from .gazetteer import load
 from .intent_bank import BANK
 
@@ -25,7 +26,7 @@ OOS_PATTERNS = [
     r"girlfriend|wife|married|dating|children", r"how old|\bage\b|birthday|born\b|height|how tall",
     r"recipe|movie|film|song|poem|joke|story", r"football|soccer|nba|tennis|cricket|world cup|olympic",
     r"stock|bitcoin|crypto|president|prime minister|election",
-    r"\btyres?\b|\btires?\b|compound", r"fastest lap|lap times?|lap record", r"top speed|horsepower|engine power",
+    r"\btyres?\b|\btires?\b|compound", r"fastest lap|lap times?|lap record", r"top speed|horsepower|engine power|how fast (is|are|can|do|does)|\bspeed of\b|\bkm/?h\b|\bmph\b",
     r"(best|greatest|worst|favou?rite) .*(of all time|ever|driver|team)|goat\b", r"overrated|underrated|opinion|do you think .*(better|best)",
     r"\bsprint", r"\b20(2[5-9]|3\d)\b", r"standings table|current standings", r"sponsor|ticket|merch",
     r"who will win the (championship|title)", r"translate|code|python|homework",
@@ -36,6 +37,9 @@ PREDICT_RE = re.compile(r"\bpredict\w*|forecast\b|\bchances?\b|probabilit\w*|\bl
                         r"\b(going to|gonna|expected to)\b[^?]*\b(podium|top ?3|top three)|"
                         r"\b(will|would|can|could)\b[^?]*\b(podium|top ?3|top three|finish (in )?the top)|"
                         r"\b(what if|suppose|imagine)\b[^?]*\b(start\w*|qualif\w*|pole|grid|p\d{1,2})\b", re.I)
+
+COMPARE_RE = re.compile(r"\bcompar\w*|\bvs\.?\b|\bversus\b|season by season|year by year|improv\w*|progress\w*|"
+                        r"\bdiffer\w*|\bchange[ds]?\b")
 
 # intent -> list of (pattern, weight)
 RULES: dict[str, list[tuple[str, float]]] = {
@@ -55,6 +59,8 @@ RULES: dict[str, list[tuple[str, float]]] = {
         (r"\bhow (did|well did) .* (perform|do)\b", 0.5),
     ],
     "race_result": [
+        (r"chequered flag|checkered flag|crossed the line first|took the flag", 2),
+        (r"final classification|classified (in|at) the|final position (in|at)", 2.5),
         (r"who won\b|winner of|won the\b(?! most)|(took|take) the (win|victory)|victory (at|in) the", 2),
         (r"on the podium|podium (at|in|of|for)|top (three|3) (at|in|finishers)", 2),
         (r"where did .* finish|finish(ed)? (at|in) the\b|result of the|end(ed)? up|finishing position", 2.5),
@@ -63,7 +69,7 @@ RULES: dict[str, list[tuple[str, float]]] = {
     "circuit_facts": [
         (r"where is|located|which (country|city)|what country", 3), (r"\b(circuit|track)\b", 1.5),
         (r"(first|last|most recent) (race|grand prix|gp|time)\b", 2.5), (r"held (at|in)|raced at|\bhost\w*|\bstaged?\b|\bvisit\w*", 2),
-        (r"(won|wins) the most|most (wins|successful|victories)", 1.5),
+        (r"(won|wins) the most|most (wins|successful|victories)|best (winning )?record", 1.5),
     ],
     "qualifying_grid": [
         (r"\bpoles?\b|pole position", 3), (r"\bq3\b|\bq2\b|\bq1\b", 3), (r"qualif\w*", 2),
@@ -73,7 +79,8 @@ RULES: dict[str, list[tuple[str, float]]] = {
     "season_history": [
         (r"(chang|switch|moved)\w* teams?|new teams?", 3.5),
         (r"how many (different )?(drivers|races|rounds|grands prix)\b", 2),
-        (r"(most|top) (grand prix )?points|points leader|scored the most|top scorer|led the (points|championship)", 2.5),
+        (r"(most|top) (grand prix )?points|points leader|scored the most|top scorer|led the (points|championship)"
+         r"|(biggest|highest|largest) (grand prix )?points( total)?", 2.5),
         (r"most (podiums|wins|victories|top.?(three|3) finishes)|won the most (races|grands prix)", 2),
         (r"\bseason\b", 0.5),
     ],
@@ -93,9 +100,22 @@ class Cues:
         return bool(self.drivers or self.constructors or self.circuits or self.gp_explicit)
 
 
+def _driver_spans(message: str, g) -> list:
+    """Driver-first reading of the message. A word that is both a surname and a team ("Hill", "Brabham")
+    counts as a driver here, but only if one of its drivers raced in the years asked about ("McLaren in 2021"
+    is the team, not Bruce McLaren, who raced 1958-70)."""
+    yrs = _years_set(parse_years(message))
+    yrs = {min(y, DATA_YEARS[1]) for y in yrs} if yrs else None
+    return [s for s in scan(message, "driver_stats", g) if s.kind == "driver"
+            and any(g.driver_active(i, yrs) for i in s.ids)]
+
+
 def cues(message: str) -> Cues:
-    spans = scan(message, "constructor_performance", load())
-    return Cues(drivers=sum(s.kind == "driver" for s in spans),
+    g = load()
+    spans = scan(message, "constructor_performance", g)        # team-first reading (teams win overlaps)
+    # a surname-and-team word counts as both, so no entity cue decides it on its own: the wording does
+    drivers = _driver_spans(message, g)
+    return Cues(drivers=len(drivers),
                 constructors=sum(s.kind == "constructor" for s in spans),
                 circuits=sum(s.kind == "circuit" for s in spans),
                 gp_explicit=any(s.kind == "gp" and s.explicit for s in spans),
@@ -106,19 +126,51 @@ def mask(message: str) -> str:
     """Replace names by placeholders so the embedding sees the question shape, not the names."""
     from .entities import _tokens
     orig, _ = _tokens(message)
-    spans = scan(message, "constructor_performance", load())
+    g = load()
+    spans = scan(message, "constructor_performance", g)
+    as_driver = {(s.start, s.end) for s in _driver_spans(message, g)}
     ph = {"driver": "DRIVER", "constructor": "TEAM", "circuit": "CIRCUIT", "gp": "GP"}
     out, i = [], 0
     for s in spans:
         if s.start < i:            # GP and circuit spans can cover the same words: one placeholder
             continue
         out += orig[i:s.start]
-        out.append(ph[s.kind])
+        # surname-and-team word ("Hill") with an active driver: mask as DRIVER; the wording then decides
+        out.append("DRIVER" if s.kind == "constructor" and (s.start, s.end) in as_driver else ph[s.kind])
         i = s.end
     out += orig[i:]
     text = " ".join(out)
     text = YEAR_RE.sub("YEAR", text)
     return re.sub(r"\bGP GP\b", "GP", text)
+
+
+def followup_intent(message: str, last_intent: str) -> str:
+    """A follow-up keeps the cached intent, except when it names the other kind of entity: "What about
+    Ferrari?" after a driver question becomes a team question (and "What about Hamilton?" after a team
+    question a driver question). The other cached slots (season, range) still carry over.
+    A word that is both ("McLaren", "Hill") counts as whichever raced more seasons: McLaren the team,
+    Graham/Damon Hill the drivers."""
+    if last_intent not in ("driver_stats", "constructor_performance"):
+        return last_intent
+    g = load()
+    teams = [s for s in scan(message, "constructor_performance", g) if s.kind == "constructor"]
+    drivers = _driver_spans(message, g)
+    n_team, n_driver = 0, 0
+    for t in teams:
+        both = [d for d in drivers if d.start < t.end and t.start < d.end]
+        if both:
+            team_seasons = max(len(g.constructors[i]["years"]) for i in t.ids)
+            driver_seasons = max(len(g.drivers[i]["years"]) for d in both for i in d.ids)
+            n_team += team_seasons > driver_seasons
+            n_driver += team_seasons <= driver_seasons
+        else:
+            n_team += 1
+    n_driver += sum(not any(t.start < d.end and d.start < t.end for t in teams) for d in drivers)
+    if last_intent == "driver_stats" and n_team and not n_driver:
+        return "constructor_performance"
+    if last_intent == "constructor_performance" and n_driver and not n_team:
+        return "driver_stats"
+    return last_intent
 
 
 PERSON_PRONOUN = re.compile(r"\b(he|she|him|his|her|they|them|their)\b", re.I)
@@ -154,6 +206,7 @@ class RuleClassifier:
         if c.constructors and not c.drivers:
             s["constructor_performance"] += 2.0
             s["season_history"] -= 1.0
+            s["driver_stats"] -= 1.5            # "how many points did redbull score": a team, not a driver
         if c.constructors and c.drivers >= 2:
             s["head_to_head"] += 0.5
         if c.gp_explicit:
@@ -174,6 +227,10 @@ class RuleClassifier:
             s["season_history"] -= 1.5
         if re.search(r"out-?qualif", low) and c.drivers >= 2:
             s["qualifying_grid"] -= 3
+        # one driver + a comparison word + two or more years: the same driver's seasons, not a head-to-head
+        if c.drivers == 1 and c.years >= 2 and COMPARE_RE.search(low):
+            s["driver_stats"] += 3
+            s["head_to_head"] -= 2
         if PREDICT_RE.search(message):
             s["podium_prediction"] += 6
         if OOS_RE.search(message):
@@ -187,13 +244,15 @@ class RuleClassifier:
         top = s[best]
         if top < self.MIN_SCORE:
             if last_intent and looks_like_followup(message, c):
-                return IntentResult(intent=last_intent, score=1.0, method="cached", is_followup=True)
+                return IntentResult(intent=followup_intent(message, last_intent), score=1.0, method="cached",
+                                    is_followup=True)
             if not F1_CUE.search(message) and not c.any_entity:
                 return IntentResult(intent="out_of_scope", score=1.0, method=self.method)
             return IntentResult(intent=None, score=top, method=self.method, needs_rephrase=True)
         if FOLLOWUP_OPENER.search(message) and last_intent and best not in ("out_of_scope", "podium_prediction") \
                 and top < 3:
-            return IntentResult(intent=last_intent, score=top, method="cached", is_followup=True)
+            return IntentResult(intent=followup_intent(message, last_intent), score=top, method="cached",
+                                is_followup=True)
         return IntentResult(intent=best, score=round(top, 2), method=self.method)
 
 
@@ -239,7 +298,8 @@ class EmbeddingClassifier:
         rules = RuleClassifier().scores(message, c)
         has_intent_words = max(v for k, v in rules.items() if k != "out_of_scope") >= RuleClassifier.MIN_SCORE
         if last_intent and looks_like_followup(message, c) and not has_intent_words and not OOS_RE.search(message):
-            return IntentResult(intent=last_intent, score=1.0, method="cached", is_followup=True)
+            return IntentResult(intent=followup_intent(message, last_intent), score=1.0, method="cached",
+                                is_followup=True)
         s = self.scores(message)
         ranked = sorted(s.items(), key=lambda kv: kv[1], reverse=True)
         (best, top), (_, second) = ranked[0], ranked[1]

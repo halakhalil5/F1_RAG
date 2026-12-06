@@ -2,7 +2,7 @@
 driver_stats,3,0,0,0,0,0,0,0,0,0,4
 head_to_head,0,7,0,0,0,0,0,0,0,0,0
 constructor_performance,0,0,7,0,0,0,0,0,0,0,0
-race_result,0,0,0,6,0,0,0,0,0,0,1
+race_result,0,0,0,7,0,0,0,0,0,0,0
 circuit_facts,0,0,0,0,7,0,0,0,0,0,0
 qualifying_grid,0,0,0,0,0,7,0,0,0,0,0
 pit_stops,0,0,0,0,0,0,7,0,0,0,0

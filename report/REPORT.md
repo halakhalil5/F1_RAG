@@ -60,31 +60,36 @@ entities, template and status (`eval/results/qa_pipeline.csv`).
 
 ## 3. Intent classification comparison
 
-70 labelled questions (7 per intent, phrased differently from the classifier bank) + 6 follow-ups.
+70 labelled questions (7 per intent, phrased differently from the classifier bank) + 6 follow-ups, plus a
+20-question held-out set written after all tuning and never used to change the classifiers.
 Results from `eval/results/intent_summary*.md`. Confusion matrices: `eval/results/intent_confusion_*.png`.
 
-| Method | First run (main set) | After improvement (main set) | Follow-ups (after) |
-|---|---|---|---|
-| Rule-based | 0.757 | 0.929 | 1.000 |
-| Embedding similarity (all-MiniLM-L6-v2, masked names) | 0.757 | 0.700 | 0.833 |
-| Hybrid (rules if confident, else embeddings) | 0.871 | **0.986** | 1.000 |
+| Method | First run (main set) | After improvement (main set) | Follow-ups (after) | Held-out (20) |
+|---|---|---|---|---|
+| Rule-based | 0.757 | 0.943 | 1.000 | 0.550 |
+| Embedding similarity (all-MiniLM-L6-v2, masked names) | 0.757 | 0.657 | 0.833 | 0.600 |
+| Hybrid (rules if confident, else embeddings) | 0.871 | **0.986** | 1.000 | **0.750** |
 
-**Deployed: hybrid.** It has the highest accuracy and asks for a rephrase least often. Out-of-scope is never
+**Deployed: hybrid.** It has the highest accuracy on every set, including the held-out one, and asks for a
+rephrase least often. When neither part is sure (the embedding abstains and the rules have no clear winner),
+it asks the user to rephrase instead of guessing. Out-of-scope is never
 decided by embedding similarity alone: a lexical check (out-of-scope patterns or no Formula 1 cue at all)
 must agree.
 
 **Embedding model choice**: `sentence-transformers/all-MiniLM-L6-v2`.
 * It is trained for sentence similarity, which is what nearest-intent matching needs.
-* It is small (22M parameters, 384-dimensional vectors), so it runs on a laptop CPU. The 104 bank phrasings
-  are embedded once at start-up and a message takes milliseconds.
+* It is small (22M parameters, 384-dimensional vectors), so it runs on a laptop CPU. The 106 bank phrasings
+  are embedded once (on the first question, then kept in memory) and a message takes milliseconds.
 * Names are masked before embedding (DRIVER, TEAM, CIRCUIT, GP, YEAR). The model therefore compares the shape
   of the question and is not distracted by which driver or team is named.
 
 Embedding thresholds (MIN_SCORE 0.55, MARGIN 0.04) were chosen by leave-one-out on the example bank
 (`eval/tune_embedding.py`), not on the test set. The embedding score drop after the change (0.757 → 0.700)
-comes from the stricter, bank-tuned threshold and a masking fix. Caveat: the rule patterns were extended
-after looking at the first-run errors, so the "after" numbers for rules and hybrid are optimistic. A
-held-out set written by another team member should confirm them (**TODO**).
+comes from the stricter, bank-tuned threshold and a masking fix (0.700), and later from rewording four test
+questions that were too close to bank phrasings (0.657). Caveat: the rule patterns were extended after
+looking at main-set errors, so the "after" main-set numbers for rules and hybrid are optimistic. The
+held-out set measures generalisation honestly: the hybrid gets 15/20. Of its 5 misses, 4 are rephrase
+requests (the safe failure) and 1 is a wrong route ("What engine does Mercedes use?" → constructor).
 
 ## 4. LLM comparison
 

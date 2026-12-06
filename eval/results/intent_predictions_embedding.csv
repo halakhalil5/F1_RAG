@@ -9,8 +9,8 @@ main,Did Bottas score many points in 2019? Give me the number,driver_stats,,driv
 main,"Between Hamilton and Rosberg, who beat the other more often at Mercedes?",head_to_head,,head_to_head,0.836,embedding,True
 main,Russell or Hamilton in 2023 - who had the upper hand in races?,head_to_head,,head_to_head,0.758,embedding,True
 main,"In qualifying, did Vettel or Webber come out ahead more often?",head_to_head,,head_to_head,0.789,embedding,True
-main,Teammate record: Button against Hamilton at McLaren,head_to_head,,head_to_head,0.697,embedding,True
-main,Give me the Prost versus Senna head to head,head_to_head,,head_to_head,0.681,embedding,True
+main,Teammate record: Button against Hamilton at McLaren,head_to_head,,head_to_head,0.693,embedding,True
+main,Give me the Prost versus Senna head to head,head_to_head,,head_to_head,0.822,embedding,True
 main,Ocon compared to Gasly at Alpine,head_to_head,,head_to_head,0.861,embedding,True
 main,Which of Bottas and Zhou finished in front more?,head_to_head,,head_to_head,0.715,embedding,True
 main,What was Mercedes' points haul in 2016?,constructor_performance,,REPHRASE,0.652,embedding,False
@@ -24,16 +24,16 @@ main,Who took the victory at the 2008 Singapore Grand Prix?,race_result,,race_re
 main,Name the top three finishers of the 2012 Brazilian GP,race_result,,race_result,0.773,embedding,True
 main,What position did Alonso end up in at the 2023 Bahrain Grand Prix?,race_result,,REPHRASE,0.842,embedding,False
 main,How many drivers failed to finish the 2011 Canadian Grand Prix?,race_result,,REPHRASE,0.735,embedding,False
-main,Which driver won the 2020 Italian Grand Prix?,race_result,,race_result,0.898,embedding,True
+main,Who took the chequered flag first at the 2020 Italian Grand Prix?,race_result,,REPHRASE,0.699,embedding,False
 main,Show me the podium of the 1998 Belgian Grand Prix,race_result,,REPHRASE,0.857,embedding,False
-main,"Did Leclerc finish the 2022 Spanish Grand Prix, and where?",race_result,,race_result,0.947,embedding,True
+main,What was Leclerc's final classification at the 2022 Spanish Grand Prix?,race_result,,REPHRASE,0.774,embedding,False
 main,Which country hosts the Hungaroring?,circuit_facts,,REPHRASE,0.529,embedding,False
 main,How many world championship races has Spa staged?,circuit_facts,,REPHRASE,0.547,embedding,False
 main,When did F1 last visit Istanbul Park?,circuit_facts,,circuit_facts,0.699,embedding,True
 main,Which driver has the most wins at the Circuit Gilles Villeneuve?,circuit_facts,,REPHRASE,0.786,embedding,False
 main,What city is the Albert Park track in?,circuit_facts,,circuit_facts,0.795,embedding,True
 main,When did Zandvoort host its first world championship Grand Prix?,circuit_facts,,REPHRASE,0.744,embedding,False
-main,Most successful driver ever at Hockenheim,circuit_facts,,circuit_facts,0.974,embedding,True
+main,"At Hockenheim, which driver has the best winning record?",circuit_facts,,circuit_facts,0.767,embedding,True
 main,Who started on pole for the 2018 Abu Dhabi Grand Prix?,qualifying_grid,,qualifying_grid,0.884,embedding,True
 main,Number of poles Vettel collected in 2011,qualifying_grid,,qualifying_grid,0.787,embedding,True
 main,Which driver made up the most positions at the 2022 Belgian Grand Prix?,qualifying_grid,,REPHRASE,0.806,embedding,False
@@ -48,7 +48,7 @@ main,Which constructor's pit crew was fastest on average at the 2023 Japanese Gr
 main,Fastest pit stop of the 2012 European Grand Prix,pit_stops,,pit_stops,0.92,embedding,True
 main,Did Norris stop twice at the 2024 Miami Grand Prix?,pit_stops,,race_result,0.82,embedding,False
 main,Pit stop count per driver in the 2019 German Grand Prix,pit_stops,,pit_stops,0.831,embedding,True
-main,Who collected the most Grand Prix points in 2005?,season_history,,season_history,0.865,embedding,True
+main,Which driver ended 2005 with the biggest Grand Prix points total?,season_history,,REPHRASE,0.76,embedding,False
 main,How many rounds did the 1976 season have?,season_history,,season_history,0.733,embedding,True
 main,List the drivers who moved to a new team between 2018 and 2019,season_history,,season_history,0.835,embedding,True
 main,How many drivers competed in 1990?,season_history,,season_history,0.846,embedding,True
@@ -75,3 +75,23 @@ followup,2021?,constructor_performance,constructor_performance,constructor_perfo
 followup,And the 2018 one?,race_result,race_result,race_result,1.0,cached,True
 followup,How about Ferrari?,constructor_performance,constructor_performance,REPHRASE,0.476,embedding,False
 followup,What about the capital of Spain?,out_of_scope,driver_stats,out_of_scope,0.41,embedding,True
+heldout,What did Vettel achieve in 2013?,driver_stats,,REPHRASE,0.85,embedding,False
+heldout,Show Alonso's numbers for 2012 against 2013,driver_stats,,driver_stats,0.746,embedding,True
+heldout,"Which of the two Ferrari drivers was quicker over a race in 2019, Vettel or Leclerc?",head_to_head,,REPHRASE,0.808,embedding,False
+heldout,Ferrari's win count in 2004,constructor_performance,,constructor_performance,0.784,embedding,True
+heldout,How dependable were Haas cars in 2018?,constructor_performance,,REPHRASE,0.658,embedding,False
+heldout,Who stood on the top step at the 2017 Mexican Grand Prix?,race_result,,REPHRASE,0.757,embedding,False
+heldout,Give me the top three from the 2008 Brazilian Grand Prix,race_result,,race_result,0.941,embedding,True
+heldout,In which country is Interlagos?,circuit_facts,,REPHRASE,0.501,embedding,False
+heldout,When was the last race held at Magny-Cours?,circuit_facts,,circuit_facts,0.833,embedding,True
+heldout,Who started first at the 2018 Austrian Grand Prix?,qualifying_grid,,qualifying_grid,0.885,embedding,True
+heldout,How many times was Senna on pole in 1989?,qualifying_grid,,qualifying_grid,0.822,embedding,True
+heldout,Which car spent the least time in the pits at the 2022 Dutch Grand Prix?,pit_stops,,pit_stops,0.813,embedding,True
+heldout,How many times did Hamilton pit at the 2021 Russian Grand Prix?,pit_stops,,pit_stops,0.792,embedding,True
+heldout,Who topped the points table in 1998?,season_history,,season_history,0.71,embedding,True
+heldout,How many drivers took part in the 2010 season?,season_history,,season_history,0.788,embedding,True
+heldout,Estimate Russell's podium chances at the 2024 Austrian Grand Prix,podium_prediction,,podium_prediction,0.82,embedding,True
+heldout,Is Norris likely to make the podium at Monza 2024?,podium_prediction,,podium_prediction,0.895,embedding,True
+heldout,What engine does Mercedes use?,out_of_scope,,REPHRASE,0.453,embedding,False
+heldout,Who is the most popular F1 driver on Instagram?,out_of_scope,,REPHRASE,0.674,embedding,False
+heldout,What's the best restaurant in Monaco?,out_of_scope,,REPHRASE,0.466,embedding,False

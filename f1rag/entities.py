@@ -38,7 +38,9 @@ TIME_SLOTS = ("season", "year_from", "year_to")
 
 # --------------------------------------------------------------------------- metric keywords
 METRIC_RULES = {   # intent -> ordered list of (regex, metric); first match wins
-    "driver_stats": [(r"podium|top three|top 3", "podiums"), (r"average|avg|mean", "avg_finish"),
+    "driver_stats": [(r"compar|\bvs\.?\b|versus|season by season|year by year|each season|per season|improv|progress"
+                      r"|differ", "by_season"),
+                     (r"podium|top three|top 3", "podiums"), (r"average|avg|mean", "avg_finish"),
                      (r"\bwins?\b|\bwon\b|victor", "wins"), (r"point|score", "points"),
                      (r"starts?\b|how many races|races (did|has)|entered|raced", "starts")],
     "head_to_head": [(r"quali|out-?qualif|grid", "qualified_ahead"), (r".", "finished_ahead")],
@@ -47,9 +49,10 @@ METRIC_RULES = {   # intent -> ordered list of (regex, metric); first match wins
                                 (r"\bwins?\b|\bwon\b|victor", "wins"), (r"point|score", "points")],
     "race_result": [(r"retire|dnf|did not finish|didn.t finish|out of the race", "retirements"),
                     (r"podium|top three|top 3|top-three", "podium"),
-                    (r"where did|finish(ed)? (in|at)|what position|result for", "driver_finish"),
+                    (r"where did|finish(ed)? (in|at)|what position|result for|classification|classified|"
+                     r"final position|end(ed)? up", "driver_finish"),
                     (r"\bwon\b|\bwin\b|winner|victor", "winner")],
-    "circuit_facts": [(r"most (wins|races|victories|successful)|won the most|top winners|best record",
+    "circuit_facts": [(r"most (wins|races|victories|successful)|won the most|top winners|best (winning )?record",
                        "top_winners"),
                       (r"first|last|most recent|latest|when", "first_last"),
                       (r"how many|number of|times|held", "races_held"),
@@ -420,6 +423,10 @@ def extract(message: str, intent: str, cache: dict | None = None, is_followup: b
             ents.from_cache.append(slot)
 
     pronoun = bool(PRONOUN_RE.search(message))
+    # a NEW question that names its own driver or team is about that entity: it must not borrow a driver or
+    # team from the previous turn ("how many points did redbull score in 2021" after a Verstappen question
+    # must not become Verstappen's points). Follow-ups and pronouns ("he") still reuse the cache.
+    names_own = any(s.kind in ("driver", "constructor") for s in scan(message, "constructor_performance", g))
     for slot in sorted(relevant):
         if slot in TIME_SLOTS and has_time_now:
             continue
@@ -427,7 +434,9 @@ def extract(message: str, intent: str, cache: dict | None = None, is_followup: b
             continue
         if is_followup and (slot in spec["required"] or slot in last_turn or slot == "gp"):
             reuse(slot)
-        elif slot in spec["required"] or (pronoun and slot == "driver"):
+        elif pronoun and slot == "driver":
+            reuse(slot)
+        elif slot in spec["required"] and not (names_own and slot in ("driver", "driver_b", "constructor")):
             reuse(slot)
     if intent == "qualifying_grid" and not is_followup and not ({"race", "driver"} & set(vals)) \
             and not ents.ambiguous:

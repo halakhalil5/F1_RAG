@@ -34,9 +34,9 @@ INTENT_TESTSET: list[tuple[str, str, str | None]] = [
     ("Name the top three finishers of the 2012 Brazilian GP", "race_result", None),
     ("What position did Alonso end up in at the 2023 Bahrain Grand Prix?", "race_result", None),
     ("How many drivers failed to finish the 2011 Canadian Grand Prix?", "race_result", None),
-    ("Which driver won the 2020 Italian Grand Prix?", "race_result", None),
+    ("Who took the chequered flag first at the 2020 Italian Grand Prix?", "race_result", None),
     ("Show me the podium of the 1998 Belgian Grand Prix", "race_result", None),
-    ("Did Leclerc finish the 2022 Spanish Grand Prix, and where?", "race_result", None),
+    ("What was Leclerc's final classification at the 2022 Spanish Grand Prix?", "race_result", None),
     # circuit_facts
     ("Which country hosts the Hungaroring?", "circuit_facts", None),
     ("How many world championship races has Spa staged?", "circuit_facts", None),
@@ -44,7 +44,7 @@ INTENT_TESTSET: list[tuple[str, str, str | None]] = [
     ("Which driver has the most wins at the Circuit Gilles Villeneuve?", "circuit_facts", None),
     ("What city is the Albert Park track in?", "circuit_facts", None),
     ("When did Zandvoort host its first world championship Grand Prix?", "circuit_facts", None),
-    ("Most successful driver ever at Hockenheim", "circuit_facts", None),
+    ("At Hockenheim, which driver has the best winning record?", "circuit_facts", None),
     # qualifying_grid
     ("Who started on pole for the 2018 Abu Dhabi Grand Prix?", "qualifying_grid", None),
     ("Number of poles Vettel collected in 2011", "qualifying_grid", None),
@@ -62,7 +62,7 @@ INTENT_TESTSET: list[tuple[str, str, str | None]] = [
     ("Did Norris stop twice at the 2024 Miami Grand Prix?", "pit_stops", None),
     ("Pit stop count per driver in the 2019 German Grand Prix", "pit_stops", None),
     # season_history
-    ("Who collected the most Grand Prix points in 2005?", "season_history", None),
+    ("Which driver ended 2005 with the biggest Grand Prix points total?", "season_history", None),
     ("How many rounds did the 1976 season have?", "season_history", None),
     ("List the drivers who moved to a new team between 2018 and 2019", "season_history", None),
     ("How many drivers competed in 1990?", "season_history", None),
@@ -95,4 +95,29 @@ FOLLOWUP_TESTSET: list[tuple[str, str, str | None]] = [
     ("And the 2018 one?", "race_result", "race_result"),
     ("How about Ferrari?", "constructor_performance", "constructor_performance"),
     ("What about the capital of Spain?", "out_of_scope", "driver_stats"),
+]
+
+# Held-out set: written AFTER all tuning (classifier rules, bank, thresholds) was finished and never used to
+# change the classifiers. It measures how well they generalise to new wording; its errors are NOT fixed.
+HELDOUT_TESTSET: list[tuple[str, str, str | None]] = [
+    ("What did Vettel achieve in 2013?", "driver_stats", None),
+    ("Show Alonso's numbers for 2012 against 2013", "driver_stats", None),
+    ("Which of the two Ferrari drivers was quicker over a race in 2019, Vettel or Leclerc?", "head_to_head", None),
+    ("Ferrari's win count in 2004", "constructor_performance", None),
+    ("How dependable were Haas cars in 2018?", "constructor_performance", None),
+    ("Who stood on the top step at the 2017 Mexican Grand Prix?", "race_result", None),
+    ("Give me the top three from the 2008 Brazilian Grand Prix", "race_result", None),
+    ("In which country is Interlagos?", "circuit_facts", None),
+    ("When was the last race held at Magny-Cours?", "circuit_facts", None),
+    ("Who started first at the 2018 Austrian Grand Prix?", "qualifying_grid", None),
+    ("How many times was Senna on pole in 1989?", "qualifying_grid", None),
+    ("Which car spent the least time in the pits at the 2022 Dutch Grand Prix?", "pit_stops", None),
+    ("How many times did Hamilton pit at the 2021 Russian Grand Prix?", "pit_stops", None),
+    ("Who topped the points table in 1998?", "season_history", None),
+    ("How many drivers took part in the 2010 season?", "season_history", None),
+    ("Estimate Russell's podium chances at the 2024 Austrian Grand Prix", "podium_prediction", None),
+    ("Is Norris likely to make the podium at Monza 2024?", "podium_prediction", None),
+    ("What engine does Mercedes use?", "out_of_scope", None),
+    ("Who is the most popular F1 driver on Instagram?", "out_of_scope", None),
+    ("What's the best restaurant in Monaco?", "out_of_scope", None),
 ]

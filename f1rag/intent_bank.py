@@ -18,6 +18,8 @@ BANK = {
         "What was DRIVER's average result in YEAR?",
         "Number of Grand Prix starts for DRIVER",
         "How well did DRIVER do in the YEAR season?",
+        "Compare DRIVER's YEAR and YEAR seasons",
+        "How did DRIVER do in YEAR compared with YEAR?",
     ],
     "head_to_head": [
         "Who finished ahead more often, DRIVER or DRIVER at TEAM?",

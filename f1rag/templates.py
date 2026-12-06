@@ -196,6 +196,22 @@ RETURN {DNAME} AS Driver, Starts, Points, Wins, Podiums, round(avgFinish, 2) AS 
      "Wins = classified position 1, Podiums = classified position 1-3.",
     key_cols=["Starts", "Points", "Wins", "Podiums", "Avg_Finish"]))
 
+_t(Template("driver_stats.by_season", f"""
+MATCH (d:Driver {{driverId: $driver}})<-[:BY_DRIVER]-(r:Result)-[:FOR_RACE]->(ra:Race)-[:IN_SEASON]->(se:Season)
+WHERE {TIME.format(y='se.year')} AND {BEFORE}
+MATCH (r)-[:HAS_STATUS]->(s:Status)
+WITH d, se, r, ra, NOT s.status IN $non_start AS started
+WITH d, se, count(DISTINCT CASE WHEN started THEN ra END) AS Starts, sum(r.points) AS Points,
+     sum(CASE WHEN r.position = 1 THEN 1 ELSE 0 END) AS Wins,
+     sum(CASE WHEN r.position <= 3 THEN 1 ELSE 0 END) AS Podiums,
+     avg(CASE WHEN started THEN r.positionOrder END) AS avgFinish
+RETURN se.year AS Season, {DNAME} AS Driver, Starts, Points, Wins, Podiums, round(avgFinish, 2) AS Avg_Finish,
+       d.driverId AS _driverId
+ORDER BY Season LIMIT 20
+""", "One row per season for this driver (Grand Prix results only, sprints excluded), so seasons can be "
+     "compared side by side. Starts exclude non-qualifiers and withdrawals; Avg_Finish is the mean finishing "
+     "order.", key_cols=["Season", "Points", "Wins", "Podiums", "Avg_Finish"], limit_hint=20))
+
 _t(Template("driver_stats.at_circuit", f"""
 MATCH (d:Driver {{driverId: $driver}})<-[:BY_DRIVER]-(r:Result)-[:FOR_RACE]->(ra:Race)-[:AT_CIRCUIT]->(c:Circuit {{circuitId: $circuit}})
 WHERE {TIME.format(y='ra.year')} AND {BEFORE}
@@ -517,6 +533,8 @@ def choose(intent: str, v: dict) -> list[str]:
     """Ordered template ids to try for this intent and entity set (fallbacks when the first is empty)."""
     m = v.get("metric")
     if intent == "driver_stats":
+        if m == "by_season" and not v.get("circuit"):
+            return ["driver_stats.by_season"]
         return ["driver_stats.at_circuit"] if v.get("circuit") else ["driver_stats.summary"]
     if intent == "head_to_head":
         first = "head_to_head.qualifying" if m == "qualified_ahead" else "head_to_head.race"
