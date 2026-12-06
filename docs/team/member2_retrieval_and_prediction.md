@@ -23,7 +23,7 @@ saved M1 model scores them, SHAP explains the score, and an LLM puts that into w
 
 ### Logic
 
-* **One template library, no LLM-written Cypher.** There are 26 templates in `templates.py`, each a fixed
+* **One template library, no LLM-written Cypher.** There are 28 templates in `templates.py`, each a fixed
   Cypher string with `$parameters`.
 * `choose(intent, values)` picks the template from the intent and the asked metric. For example,
   `qualifying_grid` with a race and "most places gained" → `qualifying.grid_gain`.
@@ -80,7 +80,7 @@ The 10th intent comes from splitting the brief's row "Race and circuit facts" in
 | ≥ 10 intents, one per table row | 10 intents covering all 7 rows + prediction + out-of-scope | split "race and circuit facts" to reach 10 |
 | ≥ 3 types cross two or more hops | 5 do: driver_stats, constructor_performance, circuit_facts, qualifying_grid, season_history (via Season or Circuit) | the paths walk `IN_SEASON` / `AT_CIRCUIT`, not just stored year properties |
 | ≥ 2 types take more than one entity | 4: head_to_head, driver_stats (driver + circuit + years), race_result (race + driver), pit_stops (race + driver/team) | |
-| ≥ 6 of 10 new compared with the 5 M2 queries | 7 tagged new: race_result, circuit_facts, qualifying_grid, pit_stops, season_history, podium_prediction, out_of_scope | driver_stats, head_to_head and constructor_performance extend M2 queries |
+| ≥ 6 of 10 new compared with the 5 M2 queries | 6 new (strict count): race_result, circuit_facts, qualifying_grid, pit_stops, podium_prediction, out_of_scope. `python intents.py` prints the count | Not counted: driver_stats (M2 Q1 + Q4), head_to_head (Q3), constructor_performance (Q2), season_history (points leader = Q1, team changes = Q5). M2 never touched Qualifying or PitStop nodes, single races, or circuits themselves |
 | Out-of-scope intent with a "no knowledge" message | refusal text in `pipeline.py`; no query, no trace | |
 | Separate prediction intent | `podium_prediction` → prediction view | |
 | Each intent handles 4 *different* questions | the `examples` in `intents.py` ask 4 different metrics per intent | the brief says not paraphrases |
@@ -188,13 +188,3 @@ from the grid; M1 sets 0. A 2025 row with `has_quali = 0` would look like a pre-
   * hallucination: allam-2-7b's facts leaking from the few-shot examples, and its pole count invented on
     empty 1955 context;
   * prediction: Norris at Miami 2024, predicted 30.7% but he won; the model leans on grid and recent form.
-
-## Open item to check
-
-`intents.py` was edited: `season_history` now lists `most_wins` and `most_podiums` and no team changes.
-* The templates still serve the points leader, the constructor leader, counts, and **team changes** (the
-  brief's own example "Which drivers changed teams between 2020 and 2021?").
-* **No template returns season podiums.** "Who got the most podiums in 2005?" would get the points-leader
-  rows (Points, Wins).
-
-Either restore the team-changes example and metric, or add a `season.most_podiums` template.

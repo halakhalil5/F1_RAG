@@ -458,6 +458,24 @@ ORDER BY Points DESC, Wins DESC LIMIT 3
 """, "Sum of Grand Prix points scored in that season (sprints excluded). This is NOT necessarily the official "
      "championship order: dropped-score rules of older seasons and sprint points are not applied.",
     graph=_g_season_drivers, key_cols=["Driver", "Points"]))
+_t(Template("season.most_podiums", f"""
+MATCH (se:Season {{year: $season}})<-[:IN_SEASON]-(ra:Race)<-[:FOR_RACE]-(r:Result)-[:BY_DRIVER]->(d:Driver)
+WITH se, d, sum(CASE WHEN r.position <= 3 THEN 1 ELSE 0 END) AS Podiums,
+     sum(CASE WHEN r.position = 1 THEN 1 ELSE 0 END) AS Wins
+WHERE Podiums > 0
+RETURN se.year AS Season, {DNAME} AS Driver, Podiums, Wins, d.driverId AS _driverId
+ORDER BY Podiums DESC, Wins DESC LIMIT 3
+""", "Podium = classified position 1-3 in a Grand Prix of that season (sprints excluded).",
+    graph=_g_season_drivers, key_cols=["Driver", "Podiums"]))
+_t(Template("season.most_wins", f"""
+MATCH (se:Season {{year: $season}})<-[:IN_SEASON]-(ra:Race)<-[:FOR_RACE]-(r:Result)-[:BY_DRIVER]->(d:Driver)
+WITH se, d, sum(CASE WHEN r.position = 1 THEN 1 ELSE 0 END) AS Wins,
+     sum(CASE WHEN r.position <= 3 THEN 1 ELSE 0 END) AS Podiums
+WHERE Wins > 0
+RETURN se.year AS Season, {DNAME} AS Driver, Wins, Podiums, d.driverId AS _driverId
+ORDER BY Wins DESC, Podiums DESC LIMIT 3
+""", "Win = classified position 1 in a Grand Prix of that season (sprints excluded).",
+    graph=_g_season_drivers, key_cols=["Driver", "Wins"]))
 _t(Template("season.constructor_leader", f"""
 MATCH (se:Season {{year: $season}})<-[:IN_SEASON]-(ra:Race)<-[:FOR_RACE]-(r:Result)-[:FOR_CONSTRUCTOR]->(c:Constructor)
 WITH se, c, sum(r.points) AS Points, sum(CASE WHEN r.position = 1 THEN 1 ELSE 0 END) AS Wins
@@ -535,6 +553,10 @@ def choose(intent: str, v: dict) -> list[str]:
             return ["season.counts"]
         if m == "constructor_leader":
             return ["season.constructor_leader"]
+        if m == "most_podiums":
+            return ["season.most_podiums"]
+        if m == "most_wins":
+            return ["season.most_wins"]
         return ["season.points_leader"]
     return []
 

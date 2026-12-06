@@ -3,8 +3,21 @@
 **Owns:** brief Section 1.a (both intent classifiers, the labelled intent set, accuracy and confusion
 matrices) and the extraction part of Section 1.b (entities, missing and ambiguous names).
 
-**Files:** `f1rag/classify.py`, `f1rag/intent_bank.py`, `f1rag/entities.py`, `f1rag/gazetteer.py`,
-`eval/intent_testset.py`, `eval/eval_intents.py`, `eval/tune_embedding.py`, and the agreed list in `intents.py`.
+**Files:**
+* [f1rag/classify.py](../../f1rag/classify.py): the rule-based, embedding and hybrid classifiers;
+* [f1rag/intent_bank.py](../../f1rag/intent_bank.py): the example phrasings the classifiers are built from;
+* [f1rag/entities.py](../../f1rag/entities.py): entity extraction;
+* [f1rag/gazetteer.py](../../f1rag/gazetteer.py): the name and alias tables;
+* [eval/intent_testset.py](../../eval/intent_testset.py), [eval/eval_intents.py](../../eval/eval_intents.py),
+  [eval/tune_embedding.py](../../eval/tune_embedding.py): the evaluation;
+* the shared intent list [intents.py](../../intents.py).
+
+**How to use this file:** Part 1 goes through the brief's requirements in order: what the brief asks, what
+we built, and where it is in the code. Parts 2-6 go deeper into the design, the hybrid, the accuracy
+evaluation and entity extraction. Part 7 has likely examiner questions with answers, and Part 8 lists every
+change made while preparing.
+
+Line numbers are from the current files. They shift if `classify.py` or `entities.py` is edited.
 
 ## The whole pipeline in one paragraph (every member must be able to say this)
 
@@ -16,143 +29,851 @@ rows into a sentence, side by side. A `podium_prediction` message instead opens 
 features are pre-filled, the saved M1 model scores them, SHAP explains the score, and an LLM puts that into
 words.
 
----
-
-## 1. Logic
-
-### Intent classification: three classifiers on one label set
-
-The label set is the 10 keys of `intents.py`:
-
-* the 8 graph intents: `driver_stats`, `head_to_head`, `constructor_performance`, `race_result`,
-  `circuit_facts`, `qualifying_grid`, `pit_stops`, `season_history`;
-* `podium_prediction`;
-* `out_of_scope`.
-
-1. **Rule-based** (`RuleClassifier`). Every intent has weighted regex patterns, including paraphrase
-   patterns such as "out-qualified", "beat his team-mate" and "came out on top". The weights are added up,
-   and **entity cues** adjust the scores. For example, two drivers named adds +2.5 to head-to-head, and an
-   explicit "Grand Prix" pushes toward race-level intents and away from season ones. The best intent wins
-   if it scores at least 2.0.
-2. **Neural: embedding similarity** (`EmbeddingClassifier`).
-   * The 104 example phrasings in `intent_bank.py` are embedded once with
-     `sentence-transformers/all-MiniLM-L6-v2`.
-   * A message goes to the nearest intent by cosine similarity, with a **minimum score of 0.55** and a
-     **margin of 0.04** over the second-best intent. Below either, the app asks the user to rephrase instead
-     of guessing.
-   * Before embedding, names are **masked** (`DRIVER`, `TEAM`, `CIRCUIT`, `GP`, `YEAR`), so the model
-     compares the shape of the question, not which driver is named.
-3. **Hybrid (deployed)** (`HybridClassifier`).
-   * Trust the rules when they are confident: top score ≥ 3.0 and at least 1.0 ahead of the second intent.
-   * Otherwise ask the embedding model.
-   * If the embedding model abstains, fall back to the rules' answer.
-
-**Why the hybrid:** the rules are precise on the phrasings they know, and the embeddings catch rewordings
-the rules miss. Together they score highest (0.986) and ask for a rephrase least often.
-
-### Follow-ups
-
-A follow-up that does not name a new intent keeps the cached intent (`method="cached"`):
-* a message starting with "and…", "what about…" or "how about…";
-* a short message (4 words or fewer) that gives only a name, a year or a pronoun, such as "2021?" or
-  "What about Norris?".
-
-Pronoun rule: "How many points did **he** score in 2019?" keeps the previous intent when the rules agree
-with it. The embedding model had moved this question to the team intent.
-
-### Out-of-scope is never decided by similarity alone
-
-Out-of-scope comes from **lexical evidence**:
-* explicit patterns: non-F1 topics, opinions ("best driver of all time"), lap times, tyres, weather,
-  salaries, sprints, standings tables, years 2025+ (unless it is a prediction request);
-* or no Formula 1 cue and no recognised entity at all.
-
-An embedding vote for out-of-scope is accepted only when this lexical check agrees, as the brief requires.
-
-### Entity extraction
-
-* **Gazetteer** (`gazetteer.py`): built once from the Milestone 1/2 CSVs. It holds every driver (full name,
-  surname, code), every constructor plus hand-written aliases ("redbull", "red bull racing",
-  "mercedes amg"), every circuit by name, short name and city ("Monza", "Sao Paulo", "Interlagos"), and every
-  Grand Prix name per year.
-* **Scanning** (`entities.scan`): matches the longest phrases first over normalised tokens (accents
-  removed, so "Pérez" = "Perez").
-* **Years** (`parse_years`):
-  * "in 2019" gives a season;
-  * "between 2014 and 2021" and "from 2005 to 2006" give a range;
-  * "before 2020" gives 1950-2019;
-  * "since 2015" gives 2015-2024.
-* **Races**: Grand Prix name + year → `raceId` (`resolve_race`). If the GP name has no race that year
-  (Brazilian → São Paulo GP in 2021), fall back to the circuit the event used.
-* **Prediction values**: "starting P5" becomes `grid = 5` and "qualified 3rd" becomes
-  `quali_position = 3`, as pre-filled features (`parse_prediction_features`). Other values are entered in
-  the form. `is_what_if` marks hypothetical questions ("What if…", "Suppose…"), whose unknowns are filled
-  with defaults instead of being asked.
-* **Seasons after the data:** for a 2025 question, a name is narrowed to drivers who raced in 2024, so
-  "Verstappen" means Max, not Jos.
-* **Ambiguity**:
-  * candidates are first narrowed by the years in the question;
-  * a namesake with less than 10% of the leader's starts is then dropped, so "Hamilton" means Lewis, not
-    Duncan;
-  * real ambiguity remains: "Schumacher" (Michael / Ralf / Mick) gets a clarifying question that lists
-    each with their years.
-* **Missing required slot**: listed in `Entities.missing`, and the pipeline asks for it ("Which year's
-  Monaco Grand Prix do you mean?").
-* **Common words**: surnames that are also ordinary words ("Driver", "Hill", "May", "Force") match only
-  when capitalised mid-sentence or given as a full name.
+**My part** is the first two steps: deciding what kind of question it is (intent), and pulling out the
+values the query needs (entities).
 
 ---
 
-## 2. Implementation
+# Part 1: The brief's requirements, one by one
 
-| Piece | Where | What it does |
+## A. Intent classification (Section 1.a)
+
+### R1. Two approaches compared on the same labels
+
+**The brief says:** "Classify what the user wants to ask, so the message can be routed to the right Cypher
+template. Implement two approaches and compare them on the same label set."
+
+**What we did:**
+* Three classifiers share one set of 10 labels: rule-based, embedding similarity, and a hybrid of the two.
+* The labels are the 10 keys of `intents.py`: the 8 graph intents, plus `podium_prediction` and
+  `out_of_scope`. The brief asks for exactly this ("your question types from Section 2, plus an out-of-scope
+  intent and a podium-prediction intent").
+
+**Where:**
+* The labels: every classifier builds its score dictionary from `INTENTS`, e.g. `s = {k: 0.0 for k in INTENTS}`
+  in [classify.py:144](../../f1rag/classify.py#L144).
+* The three classes: `RuleClassifier` [classify.py:137](../../f1rag/classify.py#L137), `EmbeddingClassifier`
+  [classify.py:207](../../f1rag/classify.py#L207), `HybridClassifier` [classify.py:260](../../f1rag/classify.py#L260).
+* Choosing one: `classify()` at [classify.py:302](../../f1rag/classify.py#L302). The method comes from config
+  (`INTENT_METHOD`, default `hybrid`) at [config.py:68](../../f1rag/config.py#L68), or from the sidebar selector
+  in the app.
+
+### R2. Rule-based: keywords, patterns and rewordings
+
+**The brief says:** "keyword and pattern matching, including paraphrase patterns, so a reworded question
+still maps to one of your predefined question types."
+
+**What we did:**
+1. **Weighted regex patterns per intent.** Each matching pattern adds its weight to that intent's score, so
+   several weak clues can add up. Rewordings are covered too: "out-qualified", "came out on top", "beat",
+   "gained the most places", "took the victory".
+
+   | Intent | Example patterns (weight) |
+   |---|---|
+   | head_to_head | `vs / versus / head-to-head` (3), `out-qualif…` (3), `came out on top / beat / ahead of` (2), `teammate` (2) |
+   | qualifying_grid | `pole` (3), `Q1/Q2/Q3` (3), `places gained / from the grid` (3), `qualif…` (2) |
+   | pit_stops | `pit / pit stop / pitted / stops` (4) |
+   | race_result | `who won / winner of` (2), `where did … finish` (2.5), `retired / DNF / crashed` (1.5) |
+   | season_history | `changed / switched teams` (3.5), `most points / points leader` (2.5), `most podiums / most wins` (2) |
+
+2. **Entity cues.** The names found in the message shift the scores:
+   * two drivers named: head_to_head +2.5;
+   * one driver and no team: driver_stats +1;
+   * a team and no driver: constructor_performance +2;
+   * an explicit "Grand Prix": race-level intents +1, season and circuit intents down;
+   * a circuit named: season_history −1.5 (season questions don't name a circuit).
+3. **Prediction and out-of-scope boosts:** +6 and +5. These deliberately outweigh everything else.
+4. **Decision:**
+   * the best score wins if it is at least 2.0;
+   * otherwise, if the message looks like a follow-up, it keeps the previous intent;
+   * otherwise, if it has no F1 word and no name, it is out of scope;
+   * otherwise, it asks the user to rephrase.
+
+**Where:**
+* Patterns: `RULES` at [classify.py:41-80](../../f1rag/classify.py#L41-L80).
+* Prediction patterns: `PREDICT_RE` at [classify.py:35-38](../../f1rag/classify.py#L35-L38).
+* Out-of-scope patterns: `OOS_PATTERNS` and `OOS_RE` at [classify.py:23-33](../../f1rag/classify.py#L23-L33).
+* F1 words: `F1_CUE` at [classify.py:18](../../f1rag/classify.py#L18).
+* Scoring and entity cues: `scores()` at [classify.py:141-181](../../f1rag/classify.py#L141-L181). The names
+  come from `cues()` at [classify.py:96](../../f1rag/classify.py#L96), which reuses the entity scanner.
+* Decision: `classify()` at [classify.py:183-197](../../f1rag/classify.py#L183-L197).
+
+**Why weights rather than "first match wins":** a word like "points" fits several intents. Weights plus entity
+cues settle it. "Points + one driver" is driver_stats; "points + a team" is constructor; "points + a year, no
+names" is season_history.
+
+### R3. Neural approach: embedding similarity, a minimum score and a margin
+
+**The brief says:** "embed the example phrasings of each intent once, then assign the message to the nearest
+intent by cosine similarity. Use a minimum score and a margin: if the best score is below the minimum, or
+too close to the second-best intent, ask the user to rephrase instead of guessing. Choose an appropriate
+embedding model."
+
+**What we did:**
+1. **Example bank:** 104 example questions, 10–12 per intent (12 for driver_stats and out_of_scope, 10 for
+   the rest). Names in them are written as placeholders (DRIVER, TEAM, CIRCUIT, GP, YEAR).
+2. **Embedded once:** the bank vectors are computed on the first call and kept in memory, normalised so a
+   dot product equals the cosine (see Part 4).
+3. **Masking:** before the message is embedded, names are replaced. "How many podiums did Hamilton get in
+   2019?" becomes "How many podiums did DRIVER get in YEAR". The model compares the shape of the question,
+   not who is named.
+4. **Score per intent:** the highest cosine to any of that intent's examples (nearest neighbour).
+5. **Cut-offs:**
+   * **minimum score 0.55:** below it, ask to rephrase;
+   * **margin 0.04:** if the best intent is less than 0.04 ahead of the second-best, ask to rephrase.
+6. **How the cut-offs were chosen:** by leave-one-out on the bank. Each example is classified against all the
+   others, every (minimum, margin) pair is tried, and the best pair with at least 85% accuracy on answered
+   questions is kept. This used **the bank, not the test set**, so the test results are honest.
+7. **Model:** `sentence-transformers/all-MiniLM-L6-v2`. It is trained for sentence similarity, small (22M
+   parameters, 384 dimensions) and fast on a laptop CPU, which suits short questions.
+
+**Where:**
+* The bank: `BANK` at [intent_bank.py:7](../../f1rag/intent_bank.py#L7).
+* The model: `_embedder()` at [classify.py:201-204](../../f1rag/classify.py#L201-L204).
+* The cut-offs: `MIN_SCORE` and `MARGIN` at [classify.py:209-210](../../f1rag/classify.py#L209-L210).
+* Embedding the bank once: `_index()` at [classify.py:218-226](../../f1rag/classify.py#L218-L226).
+* Masking: `mask()` at [classify.py:105-121](../../f1rag/classify.py#L105-L121).
+* Cosine and the score per intent: `scores()` at [classify.py:228-235](../../f1rag/classify.py#L228-L235).
+  The line `sims = M @ q` ([classify.py:231](../../f1rag/classify.py#L231)) is the cosine.
+* The rephrase rule: [classify.py:252-255](../../f1rag/classify.py#L252-L255).
+* Tuning: [tune_embedding.py](../../eval/tune_embedding.py), `main()`.
+
+### R4. Follow-ups keep the cached intent
+
+**The brief says:** "Handle follow-ups: a follow-up that does not name a new intent keeps the cached intent."
+
+**What we did:**
+1. The classifier receives `last_intent` from the session.
+2. A message counts as a follow-up if:
+   * it starts with "and…", "what about…", "how about…" or "same for…"; or
+   * it is 4 words or fewer and carries a name, a year or a pronoun ("2021?", "What about Norris?").
+3. A follow-up with no intent words of its own returns the previous intent with `method="cached"` and
+   `is_followup=True`.
+4. **Pronoun rule:** for "How many points did *he* score in 2019?", if the rules agree with the previous
+   intent, it is kept. Before this fix, the embedding moved this question to the team intent.
+
+**Where:**
+* Opener words: `FOLLOWUP_OPENER` at [classify.py:21](../../f1rag/classify.py#L21).
+* Short-message test: `looks_like_followup()` at [classify.py:127-133](../../f1rag/classify.py#L127-L133).
+* In the rules: [classify.py:189-190](../../f1rag/classify.py#L189-L190) and
+  [classify.py:194-196](../../f1rag/classify.py#L194-L196).
+* In the embedding classifier: [classify.py:241-242](../../f1rag/classify.py#L241-L242).
+* Pronoun rule in the hybrid: [classify.py:277-280](../../f1rag/classify.py#L277-L280).
+* The pipeline passes the previous intent: [pipeline.py:80](../../f1rag/pipeline.py#L80).
+
+### R5. Never out of scope by similarity alone
+
+**The brief says:** "A message must not be marked out of scope by similarity alone in the case of embedding
+similarity."
+
+**What we did:**
+* The embedding classifier returns `out_of_scope` only if a lexical check agrees: an out-of-scope pattern
+  matched (weather, salary, tyres, lap times, opinions, 2025+, non-F1 topics…), or the message has no F1
+  word and no recognised name.
+* Otherwise a low or out-of-scope-looking score becomes "please rephrase". A low similarity often just means
+  an unusual wording, not an off-topic question.
+
+**Where:**
+* The lexical check: `lexical_oos` at [classify.py:246](../../f1rag/classify.py#L246).
+* Applying it: [classify.py:247-254](../../f1rag/classify.py#L247-L254).
+
+### R6. Labelled set: ≥ 50 questions, ≥ 4 per intent, worded differently
+
+**The brief says:** "Build a labelled set of at least 50 questions, at least 4 per intent, including
+out-of-scope questions. Phrase them differently from the examples used to build the classifiers."
+
+**What we did:**
+* **70 questions, 7 per intent**, plus **6 follow-up sequences** (each item stores the previous intent).
+* Written in a different style from the bank. Examples: "points tally", "Count the top-three finishes",
+  "Give me … total number of race victories".
+* We checked that none of them equals a bank or `intents.py` phrasing.
+
+**Where:**
+* `INTENT_TESTSET` at [intent_testset.py:7](../../eval/intent_testset.py#L7).
+* `FOLLOWUP_TESTSET` at [intent_testset.py:91](../../eval/intent_testset.py#L91).
+
+### R7. Accuracy and confusion matrix for each approach; justify the deployed one
+
+**The brief says:** "Report accuracy and a confusion matrix for each approach, and justify which one you
+deploy."
+
+Summary (full detail in Part 5):
+
+| Method | Accuracy (70) | Follow-ups (6) | Asked to rephrase | Wrong routes |
+|---|---|---|---|---|
+| Rules | 0.929 (65/70) | 1.000 | 5 | 0 |
+| Embedding | 0.700 (49/70) | 0.833 | 18 | 3 |
+| **Hybrid (deployed)** | **0.986 (69/70)** | **1.000** | **0** | 1 |
+
+**Where:** [eval_intents.py](../../eval/eval_intents.py). Outputs are in `eval/results/`:
+`intent_summary.md`, `intent_confusion_{rules,embedding,hybrid}.png/.csv`, `intent_predictions_*.csv`, and the
+first run in `*_v1_baseline.*`.
+
+## B. Entity extraction (Section 1.b, the extraction part)
+
+Summary here; full detail with real outputs in Part 6.
+
+### R8. Entity types: drivers, constructors, circuits, races (GP + year), seasons or year ranges
+
+**The brief says:** "Extract the entities needed by the chosen template. These are the values passed into the
+Cypher query. Entity types: drivers, constructors, circuits, races (by Grand Prix name and year), and seasons
+or year ranges."
+
+**What we did:** `extract()` returns an `Entities` object whose `values` hold ids, ready to become Cypher
+parameters: `driver`, `driver_b`, `constructor`, `circuit`, `race`, `season`, `year_from`, `year_to`, plus
+`metric` (which question inside the intent).
+
+**Where:** `extract()` at [entities.py:288](../../f1rag/entities.py#L288); the slot list shared with the
+templates is `ENTITY_SLOTS` at [intents.py:3](../../intents.py#L3); years in `parse_years()`
+[entities.py:162](../../f1rag/entities.py#L162); races in `resolve_race()`
+[entities.py:253](../../f1rag/entities.py#L253); the metric in `detect_metric()`
+[entities.py:82](../../f1rag/entities.py#L82).
+
+### R9. Full name or surname; team aliases; circuit name or city
+
+**The brief says:** "Accept a full name or surname, a constructor short name or compact alias (for example
+"redbull" or "mercedes amg"), and a circuit name or city."
+
+**What we did:** a gazetteer (name tables) built from the CSVs, plus hand-written aliases, matched
+accent-free and space-free.
+
+**Where:** `CONSTRUCTOR_ALIASES` [gazetteer.py:37](../../f1rag/gazetteer.py#L37) (`"redbull": 9`,
+`"mercedesamg": 131`), `CIRCUIT_ALIASES` [gazetteer.py:50](../../f1rag/gazetteer.py#L50), `GP_ALIASES`
+[gazetteer.py:64](../../f1rag/gazetteer.py#L64), `norm()` / `compact()`
+[gazetteer.py:18-28](../../f1rag/gazetteer.py#L18-L28), `load()` [gazetteer.py:144](../../f1rag/gazetteer.py#L144),
+`scan()` [entities.py:115](../../f1rag/entities.py#L115).
+
+### R10. Missing entity or several matching drivers: ask, don't guess
+
+**The brief says:** "If a required entity is missing, or a name matches more than one driver (e.g.
+"Schumacher"), ask the user instead of guessing."
+
+**What we did:** narrow by year, drop tiny namesakes (10% rule), and if more than one candidate is left, list
+them in `Entities.ambiguous`. Required slots that are absent go into `Entities.missing`. The pipeline turns
+both into a clarifying question.
+
+**Where:** `_resolve_people()` [entities.py:227-250](../../f1rag/entities.py#L227-L250); `ambiguous` is filled
+at [entities.py:323](../../f1rag/entities.py#L323) (drivers), [:329](../../f1rag/entities.py#L329) (teams),
+[:344](../../f1rag/entities.py#L344) (circuits), [:403](../../f1rag/entities.py#L403) (races); `missing` at
+[entities.py:422-430](../../f1rag/entities.py#L422-L430); the question is built by `clarifying_question()`
+[pipeline.py:171](../../f1rag/pipeline.py#L171); the user's reply is matched by `resolve_choice()`
+[entities.py:269](../../f1rag/entities.py#L269).
+
+### R11. Prediction values from the chat (shared with Section 5)
+
+**The brief says:** "When the user asks the chat about a driver and supplies some pre-race information, the
+intent classifier routes the message to the podium-prediction intent. The app then switches to the
+prediction view and fills each input field with the matching entity extracted from the message."
+
+**What we did:** "starting P5" → `grid = 5`; "qualified 3rd" → `quali_position = 3`; "from pole",
+"N-place penalty" and "pit lane start" are read too. `is_what_if()` marks hypothetical questions, whose
+unknowns get defaults instead of being asked.
+
+**Where:** `parse_prediction_features()` [entities.py:204](../../f1rag/entities.py#L204), `is_what_if()`
+[entities.py:198](../../f1rag/entities.py#L198).
+
+*(The session entity cache and showing it in the interface belong to Member 4, but they use my
+`extract(..., cache, is_followup)` and `merge_into_cache()` at [entities.py:449](../../f1rag/entities.py#L449).)*
+
+---
+
+# Part 2: Why the intents are designed this way
+
+## The idea: an intent is a family of questions
+
+The brief: "An intent is a family of questions the assistant can recognise and route to retrieval, not a
+single sentence."
+
+So `driver_stats` is not one sentence. It is every question about one driver's totals: any driver, any
+metric, any time window or circuit. The things that vary become parameters (slots and a metric), not new
+intents. Two Cypher templates cover the whole family: `driver_stats.summary` and `driver_stats.at_circuit` in
+[templates.py](../../f1rag/templates.py).
+
+## What each field of an intent entry is for
+
+Example entry, from [intents.py](../../intents.py):
+
+```python
+"driver_stats": {
+    "row": "Driver performance",
+    "description": "A driver's points, wins, podiums, starts or average finish, "
+                   "optionally in one season, a year range, or at one circuit.",
+    "required": ["driver"],
+    "optional": ["season", "year_from", "year_to", "circuit"],
+    "metrics": ["points", "wins", "podiums", "starts", "avg_finish"],
+    "hops": "Result->Race (season) / Result->Race->Circuit (at a circuit)",
+    "new_vs_m2": "partly (M2 Q1 and Q4 become two of its templates; podiums/starts/career are new)",
+    "examples": [ ...4 different questions... ],
+},
+```
+
+| Field | What it's for | Read by | Why it's there |
+|---|---|---|---|
+| `row` | Which row of the brief's intent table this covers | the report, the docs | The brief requires at least one intent per table row. |
+| `description` | One-line meaning | the LLM prompt ("Detected intent: driver_stats - A driver's points…") in [answer.py](../../f1rag/answer.py) | The brief's context must include "the detected intent". The description tells the model what is expected, not just a label. |
+| `required` | Slots that must be filled before querying | `extract()`: absent ones go into `Entities.missing` → clarifying question ([entities.py:423-430](../../f1rag/entities.py#L423-L430)) | The brief: ask if a required entity is missing. Without a driver the query is meaningless. |
+| `optional` | Slots that narrow the answer | `extract()` only keeps relevant slots ([entities.py:294](../../f1rag/entities.py#L294)); cache reuse ([entities.py:365-373](../../f1rag/entities.py#L365-L373)) | No year = career; "in 2019" = one season; "between 2014 and 2021" = a range; "at Monaco" = the circuit template. One intent covers all of them. |
+| `metrics` | The questions inside the family | `detect_metric()` with `METRIC_RULES` ([entities.py:38](../../f1rag/entities.py#L38)) | The template returns all columns; the metric tells the LLM which one was asked, and the correctness metric scores only that column. |
+| `hops` | The graph path walked | documentation and report | The brief needs at least 3 intents crossing 2+ hops (Result→Race→Season, Result→Race→Circuit). |
+| `new_vs_m2` | New compared with the 5 M2 queries? | the report and `python intents.py` | The brief needs at least 6 of 10 new. driver_stats is honestly marked **partly**. |
+| `examples` | Four different questions | qualitative sheet, report, demos | The brief: "4 different questions, not 4 paraphrases". |
+
+## Why these four driver_stats examples
+
+| Example | Metric | Slots | Template |
+|---|---|---|---|
+| How many podiums did Leclerc get in 2022? | podiums | driver + season | summary |
+| How many career wins does Sebastian Vettel have? | wins | driver only (career) | summary |
+| What is Hamilton's average finishing position at Monaco? | avg_finish | driver + circuit | at_circuit |
+| How many points did Alonso score between 2005 and 2006? | points | driver + year range | summary |
+
+They cover both templates, all three time options (season, career, range), the circuit filter, four of the
+five metrics, and both surname and full-name forms. Four paraphrases of one question would test only one
+path.
+
+## Why one shared file
+
+`intents.py` is read by every member: Member 1's classifiers take their 10 labels from its keys; extraction
+reads `required` / `optional`; Member 2's templates are chosen per intent and metric; Member 3's prompt reads
+`description`; the evaluation and report read `examples`, `hops`, `new_vs_m2`. So the intent set is defined
+once and the four parts can't drift apart.
+
+**If asked "why not split it into more intents?"** Podiums, wins and points use the same path and slots and
+differ only in the column read. Separate intents would be nearly impossible for the classifier to tell apart
+("how many … did X get") and would duplicate Cypher. We split where the **graph path** really differs: "Race
+and circuit facts" became `race_result` and `circuit_facts`, which also gave the required 10th intent.
+
+---
+
+# Part 3: The six new intents (brief: "at least six of the ten must be new")
+
+Checked against the five Milestone 2 verification queries:
+
+| M2 query | What it asks | Our intent that reuses it |
 |---|---|---|
-| `classify(message, last_intent, method)` | `classify.py` | entry point; method `rules`, `embedding` or `hybrid` (default from config) |
-| `RuleClassifier.scores()` | `classify.py` | weighted regex patterns + entity cues → a score per intent |
-| `EmbeddingClassifier` | `classify.py` | masked message → MiniLM vector → cosine against the bank, with min score / margin |
-| `HybridClassifier` | `classify.py` | confident rules → else pronoun rule → else embeddings → else rules |
-| `mask()` | `classify.py` | replaces names with DRIVER / TEAM / CIRCUIT / GP / YEAR |
-| `BANK` | `intent_bank.py` | 104 example phrasings (10-12 per intent) used to build the classifiers |
-| `extract(message, intent, cache, is_followup)` | `entities.py` | returns `Entities(values, names, missing, ambiguous, from_cache)` |
-| `merge_into_cache()` | `entities.py` | the new cache after a turn (Member 4 calls it) |
-| `detect_metric()` | `entities.py` | which question inside the intent ("podiums", "wins", "pole"...) picks the template |
-| `Gazetteer` | `gazetteer.py` | name and alias tables, built from `data/*.csv` |
-| `INTENT_TESTSET`, `FOLLOWUP_TESTSET` | `eval/intent_testset.py` | 70 labelled questions (7 per intent) + 6 follow-up sequences |
-| `eval_intents.py` | `eval/` | accuracy + confusion matrix for each method → `eval/results/intent_*` |
-| `tune_embedding.py` | `eval/` | picks MIN_SCORE / MARGIN by leave-one-out on the bank (not the test set) |
+| Q1 | each driver's points and wins in a season | driver_stats (season) and season_history's points leader |
+| Q2 | constructor reliability over a period | constructor_performance |
+| Q3 | Hamilton vs Bottas in shared races | head_to_head |
+| Q4 | driver stats at Monaco (starts, average finish, wins) | driver_stats (at a circuit) |
+| Q5 | drivers whose primary team changed | season_history's team changes |
 
-Output contract (`contracts.py`):
-* `IntentResult(intent, score, method, needs_rephrase, is_followup)`;
-* `Entities(values={"driver": 1, "season": 2019, "metric": "podiums"}, names={"driver": "Lewis Hamilton"}, …)`.
+| Intent | New? | Reason |
+|---|---|---|
+| race_result | **new** | No M2 query looks at a single race. |
+| circuit_facts | **new** | M2 never asks about a circuit itself (location, races held, first/last race). Q4 was one driver's stats at Monaco; this ranks winners at any circuit. |
+| qualifying_grid | **new** | No M2 query uses `Qualifying` nodes or grid positions. |
+| pit_stops | **new** | No M2 query uses `PitStop` nodes. |
+| podium_prediction | **new** | Uses the M1 model, not a graph query. |
+| out_of_scope | **new** | Has no query at all; the assistant refuses. |
+| driver_stats | partly | Its templates contain M2 Q1 and Q4. |
+| head_to_head | partly | Generalises M2 Q3. |
+| constructor_performance | partly | M2 Q2 reliability is one of its templates. |
+| season_history | partly | Points leader = top of M2 Q1; team changes = M2 Q5. |
+
+**Result: exactly 6 new.** `python intents.py` prints:
+
+```
+new vs the 5 M2 queries: 6 (need >= 6): ['race_result', 'circuit_facts', 'qualifying_grid', 'pit_stops', 'podium_prediction', 'out_of_scope']
+```
+
+**Argument to have ready:** 4 of the 6 are graph intents; the other 2 are the special intents the brief makes
+compulsory. Counting them is fair because the brief itself counts them among "the ten" ("Adding the
+out-of-scope intent and the podium-prediction intent gives 9"). The strongest point: M2 never touched
+`Qualifying` or `PitStop` nodes, single races, or circuits.
 
 ---
 
-## 3. Requirements from the brief and how we met them
+# Part 4: "Embed the example phrasings of each intent once"
 
-| Brief requirement | How we did it | Why |
+The brief's sentence has two parts.
+
+**1. "the example phrasings of each intent"** = the bank in [intent_bank.py](../../f1rag/intent_bank.py).
+`BANK` maps each intent to 10–12 example questions (104 in total). We wrote more than the 4 examples in
+`intents.py` because more examples give the nearest-neighbour search more ways to match a reworded question.
+The bank is only used to build the classifier; the test set is worded differently and never embedded.
+
+**2. "once"** = computed one time and reused. There are three levels of caching:
+
+| Line | Code | Effect |
 |---|---|---|
-| Rule-based classifier with keywords, patterns and paraphrase patterns | `RuleClassifier`: weighted regexes per intent, including paraphrases ("out-qualified", "came out on top", "gained places"), plus entity cues | Weights let several weak clues add up; entity cues settle cases where wording is shared (e.g. "points" for a driver vs a team) |
-| Neural approach (embedding similarity) with a minimum score and a margin; ask to rephrase instead of guessing | `EmbeddingClassifier`, MiniLM, MIN_SCORE 0.55, MARGIN 0.04 → `needs_rephrase=True` | Thresholds chosen by leave-one-out on the bank, so they are not tuned on the test set |
-| Choose an appropriate embedding model | `all-MiniLM-L6-v2` | Trained for sentence similarity, small (22M parameters, 384 dimensions), fast on a laptop CPU; masking keeps it on question shape |
-| Compare both on the same label set | `eval_intents.py` runs rules, embeddings and hybrid on the same 70 questions | Same data → fair comparison |
-| Follow-ups keep the cached intent | `looks_like_followup` + opener regex + pronoun rule → `method="cached"` | "And in 2020?" names no intent, so the previous intent is the only sensible reading |
-| Not out of scope by similarity alone | out-of-scope needs lexical evidence (patterns, or no F1 cue and no entity) | A low similarity often means an unusual phrasing, not an off-topic question |
-| ≥ 50 labelled questions, ≥ 4 per intent, including out-of-scope, phrased differently from the classifier examples | 70 questions, 7 per intent, + 6 follow-up sequences; checked: none equals a bank or `intents.py` phrasing | More than the minimum, so one error moves accuracy by 1.4 points, not 2 |
-| Accuracy and confusion matrix for each approach; justify the deployed one | rules 0.929, embeddings 0.700, **hybrid 0.986** (follow-ups 1.0 / 0.833 / 1.0); PNG matrices in `eval/results/` | Hybrid deployed: highest accuracy, fewest rephrase requests |
-| Entity types: drivers, constructors, circuits, races (GP + year), seasons or year ranges | `extract()` fills `driver`, `driver_b`, `constructor`, `circuit`, `race`, `season`, `year_from`, `year_to` | These are exactly the Cypher parameters (`ENTITY_SLOTS` in `intents.py`) |
-| Full name or surname; constructor alias ("redbull", "mercedes amg"); circuit name or city | gazetteer aliases + city/short names; accent-free matching | Users type informally |
-| Missing entity or several matching drivers → ask, don't guess | `Entities.missing` / `Entities.ambiguous` → clarifying question listing candidates with years | A wrong guess gives a confident wrong answer |
+| [classify.py:201-202](../../f1rag/classify.py#L201-L202) | `@lru_cache(maxsize=1) def _embedder()` | The MiniLM model is loaded only once. |
+| [classify.py:218-226](../../f1rag/classify.py#L218-L226) | `if self._matrix is None: … self._matrix = _embedder().encode(texts, …)` | All 104 bank phrasings are embedded on the first call and stored in `self._matrix`. Later calls skip the `if`. |
+| [classify.py:293-299](../../f1rag/classify.py#L293-L299) | `_instances[method] = _CLASSIFIERS[method]()` | Only one classifier object exists per method, so the stored matrix is shared by every message. |
 
-### Improvements we made (for the report's "before and after")
+```
+first question:   104 bank phrasings → MiniLM → matrix M (104 × 384)   ← once
+every message:    mask(message) → MiniLM → q (384)  →  M @ q  → nearest intent
+```
 
-* **First run → after:** hybrid 0.871 → 0.986. This came from paraphrase patterns, bank-tuned thresholds and
-  name masking.
-* **Names inside questions:** "driver" in "Which driver gained…" matched Paddy Driver. Fixed with the
-  common-word rule.
-* **Namesakes:** every "Hamilton" question was ambiguous. Fixed with year narrowing and the 10% dominance
-  rule.
-* **The pronoun follow-up:** the embedding model sent "he" questions to the team intent. Fixed with the
-  pronoun rule.
+**How to say it:** "The example phrasings for each intent are in `intent_bank.py`. On the first call, all
+104 are embedded and stored as a matrix, with the model loaded only once. After that, each message is masked,
+embedded, and compared with that matrix by cosine similarity. The bank is never embedded again."
 
-**Honest caveat:** the rule patterns were extended after seeing the first-run errors, so the "after" numbers
-are optimistic. A small held-out set written by another member would confirm them.
+**Honest caveat:** "once" happens on the first question, not when the app starts, so the first question is
+about a second slower. It could be moved into `warm_up()` in `app.py` with one line.
+
+---
+
+# Part 5: The hybrid classifier and the accuracy evaluation
+
+## 5.1 Why a hybrid
+
+The two approaches fail in opposite ways:
+
+| | Strength | Weakness |
+|---|---|---|
+| **Rules** | Very precise on wordings they have patterns for. Fully under our control (prediction, out-of-scope, follow-ups). | Miss rewordings ("swapped teams" scores only 1.5 and they ask to rephrase). |
+| **Embedding** | Handles new wordings, because it compares meaning. | Less sure when intents share words ("points", "podium"), so it often asks to rephrase. Must never decide out-of-scope alone. |
+
+So the hybrid trusts the rules when they're sure and asks the embedding when they aren't.
+
+## 5.2 The decision, step by step
+
+`HybridClassifier.classify()` at [classify.py:269-289](../../f1rag/classify.py#L269-L289):
+
+1. **Run the rules first** ([classify.py:270](../../f1rag/classify.py#L270)).
+2. **Some results always come from the rules** ([classify.py:271-272](../../f1rag/classify.py#L271-L272)):
+   * follow-ups ("cached"): "And in 2020?" has no intent words; only the previous intent explains it;
+   * out of scope: the brief forbids deciding it by similarity alone;
+   * prediction: it switches the whole app, so only explicit wording triggers it.
+3. **Are the rules confident?** ([classify.py:273-276](../../f1rag/classify.py#L273-L276)) Top score ≥ **3.0**
+   (`CONFIDENT`, [classify.py:263](../../f1rag/classify.py#L263)) **and** ≥ **1.0** ahead of the second intent →
+   use the rules. These mirror the embedding's minimum and margin.
+4. **Pronoun rule** ([classify.py:277-280](../../f1rag/classify.py#L277-L280)): "he/she/they" and the rules
+   agree with the previous intent → keep it.
+5. **Otherwise ask the embedding** ([classify.py:281](../../f1rag/classify.py#L281)), with its own 0.55 /
+   0.04 cut-offs and out-of-scope check.
+6. **If the embedding is unsure** ([classify.py:282-287](../../f1rag/classify.py#L282-L287)): use the rules
+   **only if their answer has no rival** (at least 1.0 ahead). If the rules are also close to a tie, nobody
+   is sure → **ask the user to rephrase**.
+7. **Return the embedding's answer, labelled** `hybrid:embedding` ([classify.py:288-289](../../f1rag/classify.py#L288-L289)),
+   so the trace shows which part decided.
+
+```
+message
+  │
+  ▼
+rules.classify ──► follow-up / out_of_scope / prediction? ──yes──► RULES (rules or cached)
+  │ no
+  ▼
+rules top ≥ 3.0 and ≥ 1.0 ahead? ──yes──► RULES
+  │ no
+  ▼
+pronoun + rules agree with previous intent? ──yes──► keep previous intent (cached)
+  │ no
+  ▼
+embedding: ≥ 0.55 and margin ≥ 0.04? ──yes──► EMBEDDING (hybrid:embedding)
+  │ no
+  ▼
+rules answer with lead ≥ 1.0 (no rival)? ──yes──► RULES
+  │ no
+  ▼
+"please rephrase"
+```
+
+## 5.3 Live examples
+
+| Question | Rules | Embedding | Hybrid |
+|---|---|---|---|
+| How many podiums did Hamilton get in 2019? | driver_stats (3.5) | driver_stats (0.909) | driver_stats, from the rules |
+| Did Leclerc or Sainz come out on top more often in 2022? | head_to_head (4.5) | head_to_head (0.824) | head_to_head, from the rules |
+| Which drivers **swapped** teams between 2020 and 2021? | asks to rephrase (1.5 < 2.0) | season_history (0.933) | season_history, from the embedding |
+| Who was quickest off the line at Monza in 2020? | asks to rephrase | asks to rephrase (0.589 vs 0.578: gap below 0.04) | asks to rephrase |
+| What's the capital of France? | out_of_scope (5.0) | out_of_scope (0.404; the pattern agrees) | out_of_scope, from the rules |
+
+Row 3 shows why we use the hybrid (the rules miss "swapped", the embedding catches it). Row 4 shows the
+margin rule: too close to call, so it asks rather than guesses.
+
+## 5.4 "If it's not sure it should ask again" (the step 6 decision)
+
+Originally, step 6 used **any** rules answer of 2.0 or more when the embedding abstained. We measured how
+often that happened on the test set: **4 of 76 questions**, and the rules were **right all 4 times**:
+
+| Question | Rules answer | Score | Lead over 2nd |
+|---|---|---|---|
+| What was Mercedes' points haul in 2016? | constructor_performance ✔ | 2.0 | 2.0 |
+| How often did Haas cars reach the finish between 2016 and 2020? | constructor_performance ✔ | 2.0 | 2.0 |
+| Which drivers did McLaren field in 2023? | constructor_performance ✔ | 2.0 | 2.0 |
+| How many drivers failed to finish the 2011 Canadian Grand Prix? | race_result ✔ | 2.5 | 1.5 |
+
+These are not close calls: one clue (below the 3.0 confidence bar) but **no competing intent**. The embedding
+is unsure because of unusual words ("points haul", "field"), not because the question is ambiguous.
+
+The risk was a near-tie, e.g. driver_stats 2.0 vs season_history 1.5 with the embedding also unsure. That is
+a real guess. So step 6 now requires a lead of at least 1.0; otherwise it asks the user to rephrase.
+
+**How to say it:** "If the embedding isn't sure, we only use the rules when there's no competing intent. If
+both are unsure, we ask the user to rephrase rather than guess."
+
+This change exposed a pattern bug: race_result's `won the` (for "Who won the 2019 German GP?") also matched
+"won **the most**", putting race_result close behind circuit_facts on "Who has won the most races at
+Interlagos?". Fixed with `won the\b(?! most)` at [classify.py:58](../../f1rag/classify.py#L58).
+
+## 5.5 How the accuracy was computed (R7 in detail)
+
+**Test data** ([intent_testset.py](../../eval/intent_testset.py)):
+* **Main set:** 70 questions, 7 per intent, each `(question, correct intent, previous intent=None)`.
+* **Follow-up set:** 6 items with a previous intent, e.g. `("And in 2020?", "driver_stats", "driver_stats")`.
+  One is a trap: `("What about the capital of Spain?", "out_of_scope", "driver_stats")`: it starts like a
+  follow-up but must be refused.
+
+**Running each method:** `run()` at [eval_intents.py:29-39](../../eval/eval_intents.py#L29-L39).
+
+```python
+clf = get_classifier(method)        # the same objects the app uses
+r = clf.classify(q, last)           # same call as the live pipeline
+"pred": r.intent or "REPHRASE"      # a "please rephrase" is its own label
+df["correct"] = df.gold == df.pred
+```
+
+* **Same questions, same labels for all three methods**: the brief's "compare them on the same label set".
+* **The real classifiers are tested**, not a copy.
+* **"Please rephrase" counts as wrong.** A classifier can't score well by refusing everything it's unsure of.
+
+**Metrics:** `main()` at [eval_intents.py:42-69](../../eval/eval_intents.py#L42-L69).
+
+| Line | What it computes |
+|---|---|
+| [52](../../eval/eval_intents.py#L52) | `accuracy_score(gold, pred)` on the 70 main questions |
+| [53](../../eval/eval_intents.py#L53) | follow-up accuracy, reported separately |
+| [54](../../eval/eval_intents.py#L54) | number of rephrase requests |
+| [55](../../eval/eval_intents.py#L55) | `confusion_matrix(gold, pred, labels=LABELS)`: 10 intent rows × 11 columns (10 intents + REPHRASE) |
+| [56-62](../../eval/eval_intents.py#L56-L62) | saves the matrix as CSV and PNG |
+| [64-67](../../eval/eval_intents.py#L64-L67) | prints every misclassified question |
+
+**Reading the confusion matrix:** rows are the correct intent, columns the prediction. Perfect = 7s on the
+diagonal, zeros elsewhere. The REPHRASE column holds refusals; anything else off the diagonal is a wrong
+route.
+
+**What each method got wrong:**
+* **Rules: 5 errors, all rephrase requests, no wrong routes** (4 driver_stats, 1 race_result, wording with no
+  pattern). Safe, but they miss new wordings.
+* **Embedding: 21 errors, 18 rephrase requests**, spread over almost every intent, because intents share
+  vocabulary and the top two scores often fall within the 0.04 margin. 3 wrong routes:
+  * "Number of Grand Prix victories for Williams in 1992": constructor → race_result
+  * "Did Norris stop twice at the 2024 Miami Grand Prix?": pit_stops → race_result
+  * "Which tyre compounds did Ferrari pick at the 2022 British GP?": out_of_scope → race_result (similarity
+    alone can't refuse it, by design)
+* **Hybrid: 1 error.** The Williams question goes to race_result ("Grand Prix" + "victories" looks like a
+  race question). It is in the error analysis.
+
+**Why we deployed the hybrid:**
+1. Highest accuracy: 0.986, against 0.929 and 0.700.
+2. Fewest refusals: 0 rephrase requests on the test set, against 5 and 18.
+3. Each part covers the other: the rules supply out-of-scope (so the tyre question is refused), follow-ups
+   and prediction routing; the embedding answers 4 of the rules' 5 refusals correctly.
+4. Still cautious: if both parts are unsure it asks to rephrase. The 0 means no test question was truly
+   ambiguous, not that it never asks.
+5. Follow-ups perfect (1.000); the embedding alone scored 0.833.
+
+**Points to be honest about:**
+* The "after" numbers are optimistic. The first run (`*_v1_baseline`) gave the hybrid 0.871; rewording
+  patterns and masking were added after seeing those errors. The cut-offs were tuned on the bank, but the
+  rule patterns were shaped by first-run mistakes. A new test set written by another member would confirm.
+* The test set is small: one question = 1.4 accuracy points, so 0.986 vs 0.929 is 4 questions.
+* "Rephrase = wrong" is strict on the embedding: on the questions it did answer, it got 49 of 52 right. It is
+  cautious rather than bad.
+
+---
+
+# Part 6: Entity extraction in detail
+
+## 6.1 What comes out
+
+`extract(message, intent, cache, is_followup)` returns an `Entities` object (defined in
+[contracts.py](../../contracts.py)):
+
+| Field | Holds | Example |
+|---|---|---|
+| `values` | ids ready to be Cypher parameters, plus `metric` (and `gp`, `features` helpers) | `{"season": 2022, "driver": 844, "metric": "podiums"}` |
+| `names` | display names for the trace and the prompt | `{"driver": "Charles Leclerc", "season": "2022"}` |
+| `missing` | required slots not found | `["race"]` |
+| `ambiguous` | slot → list of candidates | `{"driver": [Ralf, Michael, Mick]}` |
+| `from_cache` | slots reused from the previous turn | `["driver"]` |
+
+**Why ids and not names:** the Cypher templates match on ids (`{driverId: $driver}`). Names are turned into ids
+*before* the query, so user text is never put into Cypher (no injection), and spelling variants all become
+the same id.
+
+## 6.2 The name tables: the gazetteer ([gazetteer.py](../../f1rag/gazetteer.py))
+
+Built once (`@lru_cache` on `load()`, [gazetteer.py:143-192](../../f1rag/gazetteer.py#L143-L192)) from the same
+CSVs loaded into the M2 graph, so every id matches the graph.
+
+| Table | Filled from | Keys |
+|---|---|---|
+| `driver_index` | drivers.csv + `DRIVER_ALIASES` | full name, surname, driverRef ("max verstappen", "verstappen", "max_verstappen"); nicknames "checo", "lewis", "lando" |
+| `driver_codes` | drivers.csv | 3-letter codes "HAM", "VER" (only when typed in capitals) |
+| `constructor_index` | constructors.csv + `CONSTRUCTOR_ALIASES` | compact name, constructorRef, the name without "F1 Team / Racing"; aliases "redbull", "mercedesamg", "merc", "scuderia", "vcarb" |
+| `circuit_index` | circuits.csv + `CIRCUIT_ALIASES` | circuit name, city/location, circuitRef; aliases "spa", "cota", "interlagos", "sao paulo", "monte carlo" |
+| `race_keys`, `races_by_key_year` | races.csv | GP key without "Grand Prix" ("german", "abu dhabi") × year → raceId |
+| `races_by_circuit_year` | races.csv | (circuitId, year) → raceId, for renamed events |
+| `GP_ALIASES` | hand-written | country / city → GP key ("germany" → "german", "monza" → "italian", "interlagos" → "sao paulo") |
+
+Each driver also stores the **years they raced** and their **number of starts** (from results.csv). These are
+used for ambiguity handling.
+
+**Normalisation** ([gazetteer.py:18-28](../../f1rag/gazetteer.py#L18-L28)):
+* `norm()`: lowercase, remove accents, punctuation to spaces. "Räikkönen's" → "raikkonen s", "Pérez" →
+  "perez".
+* `compact()`: `norm()` without spaces. "Red Bull", "red-bull" and "redbull" all → "redbull". That is how
+  the brief's "redbull" / "mercedes amg" examples match.
+
+## 6.3 Step by step through `extract()` ([entities.py:288-446](../../f1rag/entities.py#L288-L446))
+
+**Step 0: which slots matter for this intent** ([entities.py:293-298](../../f1rag/entities.py#L293-L298)).
+`relevant` = the intent's `required` + `optional` from `intents.py` (race intents also get `season` and
+`gp`). Anything else found is dropped at the end, so "Hamilton" in a circuit question doesn't leak into the
+query.
+
+**Step 1: scan for names** (`scan()`, [entities.py:115-158](../../f1rag/entities.py#L115-L158)).
+* The message is split into accent-free tokens (`_tokens()`, [entities.py:100](../../f1rag/entities.py#L100)).
+* Every phrase of **4, 3, 2 and 1 words** is looked up in the driver, team, circuit and GP tables.
+* **Longest match wins:** candidates are sorted by length first, so "Red Bull Racing" beats "Red Bull", and
+  "Max Verstappen" beats "Max".
+* Overlapping matches are resolved by priority. A GP and a circuit may share the same words ("Monza" is both),
+  so both are kept.
+* Team names are only scanned for team intents (constructor, head-to-head, pit stops). Otherwise "Williams"
+  in "Which driver…" can't be mistaken for a team.
+* **Common-word gate** (`_gated()`, [entities.py:108-112](../../f1rag/entities.py#L108-L112)): surnames that
+  are ordinary words (`COMMON_WORDS`: Driver, Hill, May, Force, Will, Power, Max…) only count when written
+  with a capital letter mid-sentence, or as a full name. So "Which driver gained…" no longer finds Paddy
+  Driver, but "Damon Hill" and "… did Hill win" still work.
+* 3-letter codes ("HAM") count only in capitals ([entities.py:138-140](../../f1rag/entities.py#L138-L140)).
+
+**Step 2: years** (`parse_years()`, [entities.py:162-182](../../f1rag/entities.py#L162-L182)).
+
+| Text | Result |
+|---|---|
+| "in 2019" | `{season: 2019}` |
+| "between 2014 and 2021", "from 2005 to 2006" | `{year_from: 2014, year_to: 2021}` |
+| "before 2020" | `{year_from: 1950, year_to: 2019}` |
+| "since 2015" | `{year_from: 2015, year_to: 2024}` |
+| "after 2015" | `{year_from: 2016, year_to: 2024}` |
+| "until 1960" | `{year_from: 1950, year_to: 1960}` |
+| "the 1990s" | `{year_from: 1990, year_to: 1999}` |
+
+The limits 1950 and 2024 come from `DATA_YEARS` in config. On a follow-up or a pronoun question with no year,
+the cached years are used to narrow names ([entities.py:309-310](../../f1rag/entities.py#L309-L310)).
+
+**Step 3: people and teams** (`_resolve_people()`, [entities.py:227-250](../../f1rag/entities.py#L227-L250)),
+in three filters:
+1. **Narrow by year:** keep only candidates who raced in the years asked about. For a year after the data
+   (2025), use 2024, so "Verstappen" means Max, not Jos.
+2. **10% rule:** drop a namesake with under 10% of the leading candidate's starts. "Hamilton" = Lewis (356
+   starts), not Duncan (5). Michael, Ralf and Mick Schumacher all pass, so they stay ambiguous.
+3. **Still more than one?** → `('ambiguous', [ids])`, put in `Entities.ambiguous` with names.
+
+For head_to_head, two drivers fill `driver` and `driver_b`
+([entities.py:315-323](../../f1rag/entities.py#L315-L323)). In a follow-up like "What about Sainz?" after a
+head-to-head, the new name replaces only the second driver.
+
+**Step 4: places** ([entities.py:331-344](../../f1rag/entities.py#L331-L344)).
+* A GP name followed by "Grand Prix"/"GP" is **explicit** and always kept. A bare GP name ("Monza") is kept as
+  a GP only if there is a season, otherwise it is a circuit.
+* A circuit with several ids that the intent needs → ambiguous.
+
+**Step 5: metric** ([entities.py:346-351](../../f1rag/entities.py#L346-L351)). `detect_metric()` runs the
+intent's ordered regex list (`METRIC_RULES`, [entities.py:38-75](../../f1rag/entities.py#L38-L75)); the first
+match wins (e.g. "podium" → `podiums`, "average" → `avg_finish`). A follow-up with no metric word keeps the
+previous metric, so "And in 2020?" asks the same thing. No match → the intent's default (`DEFAULT_METRIC`).
+
+**Step 6: reuse the session cache** ([entities.py:353-384](../../f1rag/entities.py#L353-L384)).
+* `reuse(slot)` copies a slot from the cache **only if this message did not name it**, and records it in
+  `from_cache`.
+* On a follow-up: required slots, the slots named in the last turn, and the GP are reused.
+* Not a follow-up: only required slots, plus the driver if a pronoun ("he") is used.
+* A new year replaces the whole time group (season vs range).
+* This is how the brief's four examples work (see 6.5).
+
+**Step 7: race resolution** ([entities.py:386-405](../../f1rag/entities.py#L386-L405)), for race_result,
+pit_stops, qualifying_grid and podium_prediction:
+* GP key + year → raceId (`resolve_race()`, [entities.py:253-266](../../f1rag/entities.py#L253-L266)).
+* **Renamed events:** if the GP name wasn't used that year, fall back to the circuit the event used. "2021
+  Brazilian GP" → the São Paulo GP (raceId 1071).
+* Circuit + year also works ("at Monza in 2021" → the 2021 Italian GP).
+* No year → no race → `missing: ["race"]` → "Which year's Monaco Grand Prix do you mean?".
+
+**Step 8: team changes need two seasons** ([entities.py:407-411](../../f1rag/entities.py#L407-L411)).
+"Which drivers changed teams in 2021?" becomes 2020→2021.
+
+**Step 9: drop unused slots, read prediction values** ([entities.py:413-420](../../f1rag/entities.py#L413-L420)).
+
+**Step 10: missing required slots** ([entities.py:422-430](../../f1rag/entities.py#L422-L430)). Each `required`
+slot not found and not ambiguous goes into `missing`. Special cases: season_history accepts a year range
+instead of a season; qualifying_grid needs a race **or** a driver.
+
+**Step 11: display names** ([entities.py:432-445](../../f1rag/entities.py#L432-L445)) for the trace, e.g.
+`race` → "2019 Monaco Grand Prix".
+
+## 6.4 Real outputs (run on the current code)
+
+| Message (intent) | `values` | missing / ambiguous |
+|---|---|---|
+| How many podiums did Leclerc get in 2022? (driver_stats) | `season 2022, driver 844, metric podiums` | none |
+| How many points did **redbull** score in 2019? (constructor) | `season 2019, constructor 9, metric points` | none |
+| How reliable was **mercedes amg** between 2014 and 2021? (constructor) | `year_from 2014, year_to 2021, constructor 131, metric reliability` | none |
+| What is **Pérez's** average finish at **Interlagos**? (driver_stats) | `driver 815, circuit 18, metric avg_finish` | none |
+| Who won the 2021 **Brazilian** Grand Prix? (race_result) | `season 2021, gp brazilian, race 1071` (São Paulo GP) | none |
+| How many wins did **Schumacher** have? (driver_stats) | `metric wins` | ambiguous: Ralf, Michael, Mick |
+| How many wins did Schumacher have **in 2021**? | `season 2021, driver 854` (Mick) | none: narrowed by year |
+| How many wins did **Hamilton** have? | `driver 1` (Lewis) | none: 10% rule drops Duncan |
+| Who won the Monaco Grand Prix? (race_result) | `gp monaco, circuit 6` | **missing: race** (no year) |
+| Which driver gained the most places from the grid **at Monza in 2021**? (qualifying) | `season 2021, gp italian, race 1065` | none |
+| Who finished ahead more often, Norris or Ricciardo at McLaren? (head_to_head) | `driver 846, driver_b 817, constructor 1` | none |
+| Where is the **Suzuka** circuit? (circuit_facts) | `circuit 22, metric location` | none |
+| How many wins did **HAM** get in 2020? | `season 2020, driver 1` | none: code matched |
+| Could Piastri finish on the podium in Monza 2024 **starting P5**? (prediction) | `driver 857, race 1136, features {grid: 5}` | none |
+
+## 6.5 The brief's follow-up examples (real run, one session)
+
+| Message | Intent (method) | `values` | `from_cache` |
+|---|---|---|---|
+| How many podiums did Leclerc get in 2022? | driver_stats (rules) | season 2022, driver Leclerc, podiums | – |
+| And in 2020? | driver_stats (cached) | **season 2020**, driver Leclerc | driver |
+| What about Norris? | driver_stats (cached) | **driver Norris**, season 2020 | season |
+| What's the capital of France? | out_of_scope | – (cache untouched) | – |
+| 2021? | driver_stats (cached) | **season 2021**, driver Norris | driver |
+| How many points did he score in 2019? | driver_stats (cached) | **season 2019**, driver Norris, points | driver |
+
+Each follow-up replaces only the slot it names; the out-of-domain question doesn't clear the cache. Exactly the
+brief's list.
+
+## 6.6 Clarifications (real run)
+
+* "How many wins did Schumacher have?" → *"Which driver do you mean? 1) Ralf Schumacher (1997-2007); 2) Michael
+  Schumacher (1991-2012); 3) Mick Schumacher (2021-2022)."* → reply "Michael" → answered for Michael
+  Schumacher.
+* "Who won the Monaco Grand Prix?" → *"Which year's Monaco Grand Prix do you mean?"* → reply "2019" → answered
+  for the 2019 Monaco Grand Prix.
+
+The reply is matched by `resolve_choice()` ([entities.py:269-284](../../f1rag/entities.py#L269-L284)): a
+number or ordinal ("2", "the second one"), a full name, or a word only one candidate has ("Michael").
+
+## 6.7 Known limits (say these honestly)
+
+* Only the hand-written nicknames are known ("checo", "the iceman"); others aren't.
+* Misspellings are not corrected ("Hamiltn" finds nothing → the intent's required slot is missing → we ask).
+* Masking for the embedding uses the same scanner, so "France" in "capital of France" is masked as `GP` (the
+  French GP). Harmless there, because the out-of-scope pattern decides that question.
+* "Pit lane start" is read only in the "pit lane start" / "starting from the pit lane" forms.
+
+---
+
+# Part 7: Likely examiner questions
+
+**"Explain your two classifiers."** Rules: weighted regex patterns plus entity cues, best score ≥ 2.0. Embedding:
+MiniLM, masked message vs a 104-phrase bank, nearest intent by cosine, minimum 0.55 and margin 0.04, else ask
+to rephrase. Deployed: the hybrid (Part 5).
+
+**"Why is the embedding accuracy so low (0.70)?"** Rephrase requests count as wrong: 18 times it asked rather
+than guessed, which is the safe behaviour the brief asks for. Intents share vocabulary, so cosine scores sit
+close together. On the questions it answered, it was right 49 of 52 times.
+
+**"Why mask names?"** Without masking, "Hamilton" pulls toward whichever bank example mentions a similar name.
+With masking, all driver questions share the same shape.
+
+**"Where do you embed the phrasings once?"** `_index()` [classify.py:218-226](../../f1rag/classify.py#L218-L226),
+cached in `self._matrix`; the model is cached by `@lru_cache`; one classifier object per method (Part 4).
+
+**"How did you choose 0.55 and 0.04?"** Leave-one-out on the bank in `tune_embedding.py`, never on the test
+set: the best pair with at least 85% accuracy on answered questions.
+
+**"What does the hybrid do when it isn't sure?"** If the embedding abstains, it uses the rules only when their
+answer has no rival (lead ≥ 1.0). If both are unsure, it asks the user to rephrase (Part 5.4).
+
+**"Why 3.0 and 1.0 for the hybrid?"** 2.0 is the rules' minimum to answer. 3.0 means more than one clue, or one
+strong pattern such as "pole" or "pit stop". A 1.0 lead means no close competitor.
+
+**"How is out-of-scope decided?"** Only from lexical evidence: an out-of-scope pattern, or no F1 word and no
+name. Never from similarity alone (R5).
+
+**"Isn't the hybrid tuned on the test set?"** The cut-offs were tuned on the bank. Some rule patterns were added
+after first-run errors (hybrid 0.871 → 0.986), so we call the "after" number optimistic and keep the
+first-run files (`*_v1_baseline`).
+
+**"Which 6 intents are new?"** race_result, circuit_facts, qualifying_grid, pit_stops, podium_prediction,
+out_of_scope. M2 never touched Qualifying or PitStop nodes, single races, or circuits (Part 3).
+
+**"Why is driver_stats one intent and not five?"** Same path and slots; only the column differs. Splitting
+would make intents the classifier can't tell apart (Part 2).
+
+**"How do you handle 'redbull' or 'mercedes amg'?"** `compact()` removes spaces and punctuation, and
+`CONSTRUCTOR_ALIASES` maps "redbull" → 9 and "mercedesamg" → 131.
+
+**"What happens with 'Schumacher'?"** Narrow by year → 10% rule → if still several, a numbered clarifying
+question with each driver's years. "Schumacher in 2021" resolves to Mick directly.
+
+**"What about a missing year for a race?"** `missing: ["race"]` → "Which year's Monaco Grand Prix do you
+mean?". The reply "2019" is merged in.
+
+**"Why ids instead of names in the query?"** User text is never concatenated into Cypher (no injection);
+spelling variants become the same id; the templates match on ids.
+
+**"Show me a reworded question working."** "Which drivers swapped teams between 2020 and 2021?": rules 1.5
+(would ask to rephrase), embedding 0.933 season_history, hybrid uses it.
+
+**"Show me ask-instead-of-guess."** "Schumacher's wins" (numbered list), "Who won at Monaco?" (asks which year),
+"Who was quickest off the line at Monza in 2020?" (embedding 0.589 vs 0.578, too close → rephrase).
+
+## Live demo commands
+
+```
+.venv\Scripts\python -m eval.eval_intents      # accuracy table + 3 confusion matrices (prints each method's mistakes)
+.venv\Scripts\python -m eval.tune_embedding    # how MIN_SCORE / MARGIN were chosen
+.venv\Scripts\python intents.py                # 10 intents, 6 new, multi-hop, multi-entity, 4 examples each
+streamlit run app.py                           # sidebar: switch classifier rules / embedding / hybrid
+```
+
+In the app, the retrieval trace shows the intent, the method (`rules`, `hybrid:embedding` or `cached`), the
+score, and each entity with its id and a "from cache" mark. The sidebar shows the entity cache.
+
+---
+
+# Part 8: Changes made while preparing for the evaluation
+
+Every edit made during the Member 1 preparation, in order:
+
+1. **`season_history` labelled honestly; exactly 6 new intents.**
+   * Problem: it was labelled "new", but its points leader and team changes are M2 Q1 and Q5. `out_of_scope`
+     was labelled "n/a", so it might not count. Only 5 counted as new.
+   * Fix in [intents.py](../../intents.py): `season_history` → "partly"; `constructor_performance` → "partly";
+     `out_of_scope` → "new (no M2 query)"; `circuit_facts` note explains why it is new.
+2. **`season_history` repaired** (your earlier edit had broken it):
+   * restored the `row` key and the indentation;
+   * restored the year-range slots (`optional: ["year_from", "year_to"]`), so "Which drivers changed teams
+     between 2020 and 2021?" works again (it was failing in the QA test);
+   * restored the team-changes example (it is the brief's own example for the Season row), replacing the
+     points-leader example.
+3. **New queries `season.most_podiums` and `season.most_wins`** in [templates.py](../../f1rag/templates.py), with
+   routing. "Who got the most podiums in 2005?" now returns Alonso with 15 (it used to get the points-leader
+   rows).
+4. **Metric detection** for most podiums / most wins ([entities.py:71-72](../../f1rag/entities.py#L71-L72)), and
+   the correctness metric knows the new columns ([eval/metrics.py](../../eval/metrics.py)).
+5. **Rule changes** in [classify.py](../../f1rag/classify.py):
+   * new season_history pattern for "most podiums / most wins" ([classify.py:77](../../f1rag/classify.py#L77));
+   * season_history −1.5 when a circuit is named ([classify.py:167-168](../../f1rag/classify.py#L167-L168)), so
+     "won the most at Interlagos" stays with circuit_facts.
+6. **`python intents.py` check restored** ([intents.py](../../intents.py), bottom). It prints the number of
+   intents, the new ones, multi-hop, multi-entity, and "4 examples each". The report refers to it.
+7. **Hybrid asks again when nobody is sure** ([classify.py:282-287](../../f1rag/classify.py#L282-L287)). If the
+   embedding abstains, the rules' answer is used only with a lead of at least 1.0; otherwise "please
+   rephrase".
+8. **Pattern bug fixed:** race_result's `won the` no longer matches "won the most"
+   ([classify.py:58](../../f1rag/classify.py#L58)).
+9. **Docs updated:** report §2 template list, Member 2's "6 new" row, this file.
+
+**Earlier in the project (also Member 1 code):**
+* what-if detection `is_what_if()` and "started P1" read as grid 1 ([entities.py:198-212](../../f1rag/entities.py#L198-L212));
+* what-if wording routes to prediction (`PREDICT_RE` "what if … starts / pole / P1");
+* a 2025 question narrows names to 2024 drivers ([entities.py:236-239](../../f1rag/entities.py#L236-L239)).
+
+**Results after all changes:**
+
+| Check | Result |
+|---|---|
+| Intent accuracy (hybrid) | 0.986, follow-ups 1.000, 0 rephrase requests on the test set |
+| Rules / embedding | 0.929 / 0.700 (unchanged) |
+| QA test set (`eval_qa`) | 36/36 |
+| 40 example questions in `intents.py` | 40/40 to the right intent and query |
+| `python intents.py` | 10 intents, 6 new |

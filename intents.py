@@ -53,7 +53,7 @@ INTENTS = {
         "optional": ["season", "year_from", "year_to"],
         "metrics": ["points", "wins", "drivers", "reliability"],
         "hops": "Result->Race, Result->Status, Result->Driver",
-        "new_vs_m2": "mostly new (M2 Q2 reliability becomes one template)",
+        "new_vs_m2": "partly (M2 Q2 reliability becomes one template; points, wins, drivers used are new)",
         "examples": [
             "How many points did Ferrari score in 2019?",
             "How reliable was Williams between 2014 and 2021?",
@@ -85,7 +85,8 @@ INTENTS = {
         "optional": ["year_from", "year_to"],
         "metrics": ["location", "races_held", "first_last", "top_winners"],
         "hops": "Race->Circuit / Result->Race->Circuit (top winners)",
-        "new_vs_m2": "new",
+        "new_vs_m2": "new (M2 never asked about a circuit itself; Q4 was one driver's stats at Monaco, while this "
+                     "ranks the winners at any circuit and adds location, races held, first/last race)",
         "examples": [
             "Where is the Suzuka circuit?",
             "How many Grands Prix have been held at Monza?",
@@ -125,20 +126,22 @@ INTENTS = {
             "Which team had the quickest average pit stop at the 2019 Monaco Grand Prix?",
         ],
     },
-   "season_history": {
-    "description": "Season-level facts: Grand Prix points leader, most wins or podiums, "
-                   "drivers or races in a season.",
-    "required": ["season"],
-    "optional": [],
-    "metrics": ["points_leader", "most_wins", "most_podiums", "driver_count", "race_count"],
-    "hops": "Result->Race->Season, Result->Driver",
-    "new_vs_m2": "new",
-    "examples": [
-        "Who scored the most Grand Prix points in 2016?",
-        "Who got the most podiums in 2005?",
-        "How many different drivers raced in 1985?",
-        "How many races were held in the 2024 season?",
-       ],
+    "season_history": {
+        "row": "Season and history",
+        "description": "Season-level facts: most podiums or wins, number of drivers or races in a season, "
+                       "the points leader, or drivers who changed teams between two seasons.",
+        "required": ["season"],         # or a year range (team changes): checked in code
+        "optional": ["year_from", "year_to"],
+        "metrics": ["most_podiums", "most_wins", "driver_count", "race_count", "points_leader", "team_changes"],
+        "hops": "Season<-Race<-Result->Driver (Result->Race->Season)",
+        "new_vs_m2": "partly (podium/win leaders and driver/race counts are new; the points leader reuses "
+                     "M2 Q1 and team changes reuse M2 Q5, so it is NOT counted among the new intents)",
+        "examples": [
+            "Who got the most podiums in 2005?",
+            "How many different drivers raced in 1985?",
+            "How many races were held in the 2024 season?",
+            "Which drivers changed teams between 2020 and 2021?",
+        ],
     },
     # ------------------------------------------------------------------ special intents (2)
     "podium_prediction": {
@@ -165,7 +168,7 @@ INTENTS = {
         "optional": [],
         "metrics": [],
         "hops": "none (no retrieval trace)",
-        "new_vs_m2": "n/a",
+        "new_vs_m2": "new (no M2 query: the assistant refuses instead of querying)",
         "examples": [
             "What's the capital of France?",
             "Who is the best F1 driver of all time?",
@@ -177,4 +180,16 @@ INTENTS = {
 
 GRAPH_INTENTS = [k for k in INTENTS if k not in ("podium_prediction", "out_of_scope")]
 TRACE_HIDDEN = {"out_of_scope"}            # no retrieval trace for these
+
+
+if __name__ == "__main__":                 # python intents.py: check the Section 2.a counts
+    new = [k for k, v in INTENTS.items() if v["new_vs_m2"].startswith("new")]
+    multi_hop = ["driver_stats", "circuit_facts", "season_history", "pit_stops", "head_to_head"]
+    multi_entity = [k for k, v in INTENTS.items() if len(v["required"]) + len(v["optional"]) >= 2
+                    and k not in ("podium_prediction",)]
+    print(f"intents: {len(INTENTS)} (need >= 10)")
+    print(f"new vs the 5 M2 queries: {len(new)} (need >= 6): {new}")
+    print(f"multi-hop (>= 2 hops): {multi_hop} (need >= 3)")
+    print(f"take more than one entity: {multi_entity} (need >= 2)")
+    print(f"4 examples each: {all(len(v['examples']) == 4 for v in INTENTS.values())}")
 

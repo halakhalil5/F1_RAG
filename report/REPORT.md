@@ -42,7 +42,7 @@ Questions and predictions share one knowledge graph: the explanation prompt rece
 | circuit_facts | circuit | Who has won the most races at Interlagos? | `circuit.info`, `circuit.top_winners` | Result→Race→Circuit |
 | qualifying_grid | race or driver (+ season) | Which driver gained the most places from the grid at Monza in 2021? | `qualifying.pole/driver_position/driver_summary/grid_gain`, `pole_from_grid` | Qualifying→Race, →Driver, →Constructor |
 | pit_stops | race (+ driver / team) | What was the fastest pit stop at the 2023 Qatar Grand Prix? | `pit_stops.fastest/driver_stops/avg_stops/team_avg` | PitStop→Race, PitStop→Driver←Result→Constructor |
-| season_history | season or two seasons | Which drivers changed teams between 2020 and 2021? | `season.points_leader/constructor_leader/counts/team_changes` | Result→Race→Season, →Constructor |
+| season_history | season or two seasons | Which drivers changed teams between 2020 and 2021? | `season.most_podiums/most_wins/counts/points_leader/constructor_leader/team_changes` | Result→Race→Season, →Constructor |
 | podium_prediction | driver (+ race, grid, qualifying) | Predict Norris at the 2024 Miami Grand Prix | prediction path | pre-race facts only |
 | out_of_scope | none | What's the capital of France? | none (refusal) | none |
 

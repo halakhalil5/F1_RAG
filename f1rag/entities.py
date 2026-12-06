@@ -68,6 +68,8 @@ METRIC_RULES = {   # intent -> ordered list of (regex, metric); first match wins
                        (r"how many (different )?drivers|number of drivers|drivers (raced|took part)",
                         "driver_count"),
                        (r"how many (races|rounds|grands prix)|number of (races|rounds)|calendar", "race_count"),
+                       (r"most podiums|podiums? leader|most top.?(three|3)", "most_podiums"),
+                       (r"most (wins|victories|races won)|won the most", "most_wins"),
                        (r"most points|leader|champion|top scorer|scored the most|won the (title|championship)",
                         "points_leader")],
 }

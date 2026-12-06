@@ -1,20 +1,4 @@
-"""
-Member 1 - intent classification (Section 1.a).
 
-Two approaches on the same label set (the 10 keys of intents.INTENTS):
-  * RuleClassifier       - weighted keyword / paraphrase patterns + entity cues (names found by the gazetteer)
-  * EmbeddingClassifier  - all-MiniLM-L6-v2; nearest intent by cosine similarity to the example bank,
-                           with a minimum score and a margin -> otherwise "please rephrase"
-plus a HybridClassifier (rules when they are confident, embeddings otherwise) - see eval/eval_intents.py
-for the comparison that decides which one is deployed (config INTENT_METHOD).
-
-Shared behaviour:
-  * follow-ups: a message that names no intent of its own ("And in 2020?", "What about Norris?")
-    keeps the cached intent (method="cached", is_followup=True)
-  * out of scope is never decided by similarity alone: the embedding classifier only returns
-    out_of_scope when a lexical check agrees (an out-of-scope pattern matched, or the message has
-    no Formula 1 cue at all); otherwise it asks the user to rephrase.
-"""
 from __future__ import annotations
 
 import re
@@ -71,7 +55,7 @@ RULES: dict[str, list[tuple[str, float]]] = {
         (r"\bhow (did|well did) .* (perform|do)\b", 0.5),
     ],
     "race_result": [
-        (r"who won\b|winner of|won the\b|(took|take) the (win|victory)|victory (at|in) the", 2),
+        (r"who won\b|winner of|won the\b(?! most)|(took|take) the (win|victory)|victory (at|in) the", 2),
         (r"on the podium|podium (at|in|of|for)|top (three|3) (at|in|finishers)", 2),
         (r"where did .* finish|finish(ed)? (at|in) the\b|result of the|end(ed)? up|finishing position", 2.5),
         (r"retire\w*|did not finish|didn.t finish|fail\w* to finish|\bdnfs?\b|crash\w*|non.?finishers", 1.5),
@@ -90,6 +74,7 @@ RULES: dict[str, list[tuple[str, float]]] = {
         (r"(chang|switch|moved)\w* teams?|new teams?", 3.5),
         (r"how many (different )?(drivers|races|rounds|grands prix)\b", 2),
         (r"(most|top) (grand prix )?points|points leader|scored the most|top scorer|led the (points|championship)", 2.5),
+        (r"most (podiums|wins|victories|top.?(three|3) finishes)|won the most (races|grands prix)", 2),
         (r"\bseason\b", 0.5),
     ],
 }
@@ -179,6 +164,8 @@ class RuleClassifier:
             s["season_history"] -= 1.5
         if c.circuits and not c.years and not c.gp_explicit:
             s["circuit_facts"] += 1.0
+        if c.circuits:
+            s["season_history"] -= 1.5          # season-level questions do not name a circuit
         if c.circuits and c.drivers and not c.gp_explicit:
             s["circuit_facts"] -= 1.5           # "Hamilton's average finish at Monaco" is about the driver
         if not c.drivers and not c.constructors and c.years and not c.gp_explicit and not c.circuits:
@@ -292,8 +279,12 @@ class HybridClassifier:
         if r.intent and r.intent == last_intent and PERSON_PRONOUN.search(message):
             return IntentResult(intent=r.intent, score=r.score, method="cached", is_followup=True)
         e = self.emb.classify(message, last_intent)
-        if e.intent is None and r.intent is not None:
-            return r
+        if e.intent is None:
+            # the embedding is unsure: use the rules only if their answer has no rival (one clue, lead >= 1.0);
+            # a near-tie in the rules too means nobody is sure -> ask the user to rephrase
+            if r.intent is not None and ranked[0] - ranked[1] >= 1.0:
+                return r
+            return IntentResult(intent=None, score=e.score, method="hybrid:embedding", needs_rephrase=True)
         e.method = "hybrid:" + e.method
         return e
 

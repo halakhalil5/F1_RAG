@@ -71,9 +71,10 @@ METRIC_COLS = {
     "starts": ["Starts"], "reliability": ["Reliability"], "races_held": ["Races_Held"],
     "location": ["Location", "Country"], "first_last": ["First_Race", "Last_Race"],
     "poles_count": ["Poles"], "q3_appearances": ["Q3_Appearances"],
+    "most_podiums": ["Driver", "Podiums"], "most_wins": ["Driver", "Wins"],
 }
 # "Who has won the most ...", "fastest ...", "most points ...": only the first row answers the question
-TOP1_TEMPLATES = {"circuit.top_winners", "pit_stops.fastest", "season.points_leader",
+TOP1_TEMPLATES = {"circuit.top_winners", "pit_stops.fastest", "season.points_leader", "season.most_podiums", "season.most_wins",
                   "season.constructor_leader", "qualifying.grid_gain", "pit_stops.team_avg"}
 
 
