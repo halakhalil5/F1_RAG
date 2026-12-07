@@ -220,10 +220,13 @@ def explain_context(p: Prediction) -> str:
         v = p.features[f]
         return "unknown (imputed)" if v != v else _fmt(v)
 
+    def unit(f):        # "= 0 0-1" read as "= 0-1": the 0-1 scale is written in brackets
+        return "(0-1 scale)" if info[f].unit == "0-1" else info[f].unit
+
     lines.append("\nFeatures that pushed the probability UP (local SHAP contribution):")
-    lines += [f"- {info[f].label} = {val(f)} {info[f].unit}: {_pp(c)}" for f, c in p.top_up] or ["- none"]
+    lines += [f"- {info[f].label} = {val(f)} {unit(f)}: {_pp(c)}" for f, c in p.top_up] or ["- none"]
     lines.append("Features that pushed the probability DOWN:")
-    lines += [f"- {info[f].label} = {val(f)} {info[f].unit}: {_pp(c)}" for f, c in p.top_down] or ["- none"]
+    lines += [f"- {info[f].label} = {val(f)} {unit(f)}: {_pp(c)}" for f, c in p.top_down] or ["- none"]
     if p.defaulted:
         lines.append("Values not given by the user (taken from data or defaults): " +
                      ", ".join(info[f].label for f in p.defaulted if f in info))

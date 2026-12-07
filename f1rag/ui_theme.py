@@ -102,8 +102,12 @@ def apply_native(name: str) -> bool:
 
 
 # --------------------------------------------------------------------------- stylesheet
-def css(name: str, gray_keys: list[str] | None = None) -> str:
+def css(name: str, gray_keys: list[str] | None = None, error_keys: list[str] | None = None) -> str:
+    """error_keys: widget keys refused by the last Predict - red border (after the gray rule, so it wins)."""
     t = THEMES[name]
+    error_rule = (", ".join(f".st-key-{k} [data-baseweb='input'], .st-key-{k} [data-baseweb='select'] > div"
+                            for k in error_keys) + f" {{ border: 2px solid {t['accent_text']} !important; }}"
+                  ) if error_keys else ""
     slant = "clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 100%, 0 100%);"
     gray = ", ".join(f".st-key-{k} input" for k in gray_keys or [])
     gray_rule = (f"{gray} {{ color: {t['muted']} !important; }}\n"
@@ -268,7 +272,8 @@ a {{ color: {t['accent_text']}; }}
 .bb-keyline {{ font-size: .8rem; color: {t['muted']}; }}
 .bb-keyline b {{ color: {t['text']}; }}
 .bb-keyline .gray {{ color: {t['muted']}; border: 1px dashed {t['strong']}; padding: 0 5px; }}
-[data-testid="stForm"] {{ border-radius: 0; border-color: {t['border']}; background: {t['panel']}; }}
+[data-testid="stForm"], .st-key-bb_pred_form {{ border-radius: 0; border-color: {t['border']}; background: {t['panel']}; }}
+.bb-ferr {{ color: {t['accent_text']}; font-size: .8rem; font-weight: 700; line-height: 1.25; margin-top: -8px; }}
 [data-testid="stBaseButton-primaryFormSubmit"], [data-testid="stBaseButton-primary"] {{
   background: {t['accent']} !important; color: #000 !important; border: none !important; border-radius: 0 !important;
   font-style: italic; font-weight: 900 !important; min-height: 52px; padding-right: 34px !important;
@@ -277,6 +282,7 @@ a {{ color: {t['accent_text']}; }}
 [data-testid="stBaseButton-primaryFormSubmit"] span, [data-testid="stBaseButton-primary"] span {{
   color: #000 !important; font-weight: 900 !important; }}
 {gray_rule}
+{error_rule}
 {toggle_css(name)}
 /* the element that carries this stylesheet takes no space */
 [data-testid="stElementContainer"]:has(> [data-testid="stMarkdown"] style) {{ display: none; }}

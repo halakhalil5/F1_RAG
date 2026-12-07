@@ -69,21 +69,131 @@ SOURCE_LABEL = {"user": "you", "data": "M1 feature row of this race", "estimate"
                 "ask": "not in the data - please enter it; leave blank if unknown and the M1 default is used"}
 
 
+def form_value(f, v):
+    """A model value as the form widget holds it: None for blank, int unless the feature is a float."""
+    return None if (v is None or (isinstance(v, float) and math.isnan(v))) else (
+        int(v) if P.feature_info()[f].kind != "float" else float(v))
+
+
 def load_prefill(driver_id, race_id, supplied=None, driver=None, race=None, season=None, what_if=False):
+    """Fill the form: P.prefill(), then P.complete() (as the submit did) for every field still blank, so every
+    field starts with a value. Filled fields keep a non-user source (gray label, help says where it came from)."""
     pf = P.prefill(driver_id, race_id, supplied or {}, season, what_if)
+    raw = {f: form_value(f, pf["values"][f]) for f in P.features()}
+    src = dict(pf["source"])
+    done = P.complete({**raw, "_q1_gap_unknown": bool(pf["values"].get("_q1_gap_unknown"))}, src, race_id, season,
+                      driver_id)
+    source = dict(pf["source"])
     for f in P.features():
-        v = pf["values"][f]
-        ss[f"f_{f}"] = None if (isinstance(v, float) and math.isnan(v)) else (int(v) if P.feature_info()[f].kind
-                                                                              != "float" else float(v))
-    ss["f_q1_unknown"] = bool(pf["values"].get("_q1_gap_unknown"))
-    ss.pred_source = pf["source"]
+        if raw[f] is None and form_value(f, done[f]) is not None:
+            raw[f] = form_value(f, done[f])
+            source[f] = src.get(f) if src.get(f) not in (None, "user") else "default"
+    # the Q1 gap is the only field complete() leaves blank (the M1 GapImputer fills it): it is marked unknown
+    q1_unknown = bool(pf["values"].get("_q1_gap_unknown")) or raw["q1_gap_pct"] is None
+    ss.pred_fill = {"values": raw, "source": source, "q1_unknown": q1_unknown}   # for "Default values"
     ss.pred_meta = {"driver": driver or "manual input", "race": race or "manual input", "driver_id": driver_id,
                     "race_id": race_id, "constructor_id": pf["constructor_id"], "season": season,
                     "ask_user": pf["ask_user"], "notes": pf["notes"], "what_if": what_if}
+    restore_fill()
+
+
+def restore_fill():
+    """Put the last fill back into the form ("Default values"): values, sources, Q1-unknown box; clear the result."""
+    fill = ss.pred_fill
+    for f in P.features():
+        ss[f"f_{f}"] = fill["values"][f]
+    ss["f_q1_unknown"] = fill["q1_unknown"]
+    ss.pred_source = dict(fill["source"])
     ss.pred_result = None
+    ss.pred_field_errors = {}                          # red marks go with Default values / Manual input / Load
+    ss.pop("_q1_start", None)
 
 
-if "f_grid" not in ss:
+# Rules that name more than one field (the message starts with at most one label): phrase -> the other fields
+RULE_FIELDS = [("pit-lane starter", ["pit_lane_start", "grid"]),
+               ("at a season opener", ["is_season_opener"]),
+               ("championship position must equal", ["drv_champ_rank_before", "drv_points_share_before"]),
+               ("podium rate must be 0 and", ["drv_podium_last5", "teammate_gap_missing"]),
+               ("team-mate gap must be 0", ["teammate_gap_last5"]),
+               ("both team rates", ["team_podium_rate_last5", "team_mech_dnf_rate_last5"]),
+               ("qualifying position must equal the grid", ["quali_position", "grid", "grid_penalty"]),
+               ("only available when qualifying", ["has_quali"])]
+
+
+def field_errors(errors: list[str]) -> dict[str, list[str]]:
+    """Each P.validate() message at its field(s): the feature label it starts with, plus RULE_FIELDS.
+    The caption drops "<label>: " when the message is about that field alone."""
+    info = P.feature_info()
+    by_label = sorted(info, key=lambda f: -len(info[f].label))      # longest label first
+    out: dict[str, list[str]] = {}
+    for e in errors:
+        fields = [f for f in by_label if e.startswith(info[f].label)][:1]
+        fields += [f for phrase, fs in RULE_FIELDS if phrase in e for f in fs]
+        for f in dict.fromkeys(fields):
+            prefix = info[f].label + ": "
+            out.setdefault(f, []).append(e[len(prefix):] if e.startswith(prefix) else e)
+    return out
+
+
+def q1_start_value() -> float:
+    """Starting Q1 gap when "unknown" is unticked: what the M1 GapImputer (the prediction pipeline's own step)
+    gives for the current form, i.e. from the qualifying position; else the middle of the typical range."""
+    try:
+        row = {f: ss.get(f"f_{f}") for f in P.features()}
+        row["q1_gap_pct"] = None
+        X = pd.DataFrame([[float("nan") if row[f] is None else row[f] for f in P.features()]], columns=P.features())
+        v = float(P.pipeline().named_steps["impute_gap"].transform(X)["q1_gap_pct"].iloc[0])
+        if not math.isnan(v):
+            return round(v, 3)
+    except Exception:
+        pass
+    lo, hi = P.feature_info()["q1_gap_pct"].typical
+    return round((lo + hi) / 2, 3)
+
+
+def on_q1_toggle():
+    """Ticked: Q1 gap empty (the imputer fills it on Predict). Unticked: a starting value, still not "user"."""
+    src = ss.pred_fill["source"].get("q1_gap_pct", "default")
+    if ss.get("f_q1_unknown"):
+        ss["f_q1_gap_pct"] = None
+        ss.pop("_q1_start", None)
+        ss.pred_source["q1_gap_pct"] = src if src != "user" else "default"
+    elif ss.get("f_q1_gap_pct") is None:
+        ss["f_q1_gap_pct"] = ss["_q1_start"] = q1_start_value()
+        if ss.pred_source.get("q1_gap_pct") == "user":
+            ss.pred_source["q1_gap_pct"] = "default"
+
+
+def on_predict():
+    """Predict button callback (runs before the form is drawn, so labels and red marks update at once):
+    anything the user changed compared with the last fill is now "user"; then the form is checked."""
+    meta, base = ss.pred_meta, ss.pred_fill["values"]
+    if meta["race_id"] or meta.get("season"):                      # manual input: as before, nothing is marked
+        for f in P.features():
+            v = ss.get(f"f_{f}")
+            if v is None or (f == "q1_gap_pct" and ss.get("f_q1_unknown")):
+                continue
+            was = ss.get("_q1_start", base.get(f)) if f == "q1_gap_pct" and base.get(f) is None else base.get(f)
+            if was is None or float(v) != float(was):
+                ss.pred_source[f] = "user"
+    values = {f: ss.get(f"f_{f}") for f in P.features()}
+    if ss.get("f_q1_unknown"):
+        values["q1_gap_pct"] = float("nan")              # Q1 gap unknown: the M1 GapImputer fills it
+        values["_q1_gap_unknown"] = True
+    # every field starts with a value, so an empty field was cleared by the user: refused ("a value is
+    # required"), nothing is filled in
+    errors = P.validate(values)
+    if not errors:
+        # nothing is empty here; complete() only applies the M1 consistency rules (e.g. the grid penalty
+        # follows an edited grid / qualifying slot), as before
+        values = P.complete(values, ss.pred_source, meta["race_id"], meta.get("season"), meta["driver_id"])
+        errors = P.validate(values)
+    ss.pred_check = {"errors": errors, "values": values}
+    ss.pred_field_errors = field_errors(errors)
+    ss["_predict"] = True
+
+
+if "f_grid" not in ss or "pred_fill" not in ss:
     load_prefill(None, None)
 
 # --------------------------------------------------------------------------- theme (UI only)
@@ -94,7 +204,8 @@ if UI.apply_native(THEME) and ss.get("_theme_rerun") != THEME:   # the browser t
     ss["_theme_rerun"] = THEME
     st.rerun()
 # st.markdown, not st.html: st.html's sanitiser strips <style>
-st.markdown(UI.css(THEME, [f"f_{f}" for f, s in ss.pred_source.items() if s != "user"]), unsafe_allow_html=True)
+st.markdown(UI.css(THEME, [f"f_{f}" for f, s in ss.pred_source.items() if s != "user"],
+                   [f"f_{f}" for f in ss.get("pred_field_errors", {})]), unsafe_allow_html=True)
 
 
 def flip_theme():
@@ -355,6 +466,10 @@ if ss.view == "Chat":
             req = session.prediction_request
             load_prefill(req["driver_id"], req["race_id"], req["supplied"], req["driver"], req["race"],
                          req.get("season"), req.get("what_if", False))
+            cat = race_catalog()                       # the Load selectors show the race that came from chat
+            hit = cat[(cat.raceId == req["race_id"]) & (cat.driverId == req["driver_id"])]
+            if len(hit):
+                ss.ld_year, ss.ld_race, ss.ld_driver = int(hit.year.iloc[0]), int(req["race_id"]), int(req["driver_id"])
             session.prediction_request = None
             ss["_goto"] = "Prediction"
         st.rerun()
@@ -367,7 +482,7 @@ else:
     cat = race_catalog()
     with st.expander("Load the pre-race features of a real race", icon=":material/download:",
                      expanded=ss.pred_meta["race_id"] is None):
-        c1, c2, c3, c4 = st.columns([1, 2, 2, 1], vertical_alignment="bottom")
+        c1, c2, c3, c4, c5 = st.columns([1, 2, 2, 1, 1.3], vertical_alignment="bottom")
         years = sorted(cat.year.unique(), reverse=True)
         year = c1.selectbox("Season", years, key="ld_year")
         races = cat[cat.year == year].drop_duplicates("raceId").sort_values("round")
@@ -381,6 +496,16 @@ else:
             g = load_gazetteer()
             load_prefill(int(driver_id), int(race_id), {}, g.driver_name(int(driver_id)), g.race_name(int(race_id)))
             st.rerun()
+        # manual input: race_id None, so the selection-changed warning below is not shown
+        if c5.button("Manual input", width="stretch",
+                     help="Forget the loaded race and start from the Milestone 1 defaults."):
+            load_prefill(None, None)                   # M1 defaults in every box, gray labels, result cleared
+            st.rerun()
+        loaded = ss.pred_meta
+        if loaded["race_id"] is not None and (race_id != loaded["race_id"] or driver_id != loaded["driver_id"]):
+            g = load_gazetteer()
+            st.caption(f":orange[:material/warning: Selection changed: press Load to use "
+                       f"{g.race_name(int(race_id))} / {g.driver_name(int(driver_id))}.]")
     meta = ss.pred_meta
     st.html(f'<div class="bb-banner"><div class="code" aria-hidden="true">{esc(driver_code(meta))}</div>'
             f'<div class="who"><b>Driver:</b> {esc(meta["driver"])} &nbsp;-&nbsp; <b>Race:</b> {esc(meta["race"])}'
@@ -394,8 +519,9 @@ else:
                     "still runs. The Q1 gap can stay unknown. Everything else was computed from the driver's "
                     "and team's races before it.", icon=":material/edit:")
         else:
-            st.info("Load a real race above, or enter the values you know. Values you leave blank get the "
-                    "Milestone 1 defaults; the Q1 gap can stay unknown.", icon=":material/edit:")
+            st.info("Load a real race above, or enter the values you know. Every field starts with a value (gray = "
+                    "default or from the data). Edit any value; an empty field is refused. The Q1 gap can stay "
+                    "unknown.", icon=":material/edit:")
     elif meta.get("what_if") and meta.get("race_id") is None:
         st.info("What-if for a race that is not in the data: every value you did not give was filled with its "
                 "default (gray). Change any of them before pressing Predict.", icon=":material/science:")
@@ -403,10 +529,16 @@ else:
     groups = P.meta()["feature_groups"]
     titles = {"grid": "Grid", "qualifying": "Qualifying", "driver_form": "Driver form before the race",
               "team_form": "Team form before the race", "context": "Context"}
+    st.button("Default values", icon=":material/restart_alt:", on_click=restore_fill,
+              help="Restore every field to the values it was filled with (the loaded race, the values from the chat "
+                   "message, or the Milestone 1 defaults) and clear the result.")
     form_panel = st.container(key="bb_panel_form")
     form_panel.html('<div class="bb-strip">Race engineer sheet · pre-race features</div>'
                     )
-    with form_panel, st.form("pred_form"):
+    # a plain bordered container, not st.form: inside a form the "Q1 gap unknown" box could not enable/disable the
+    # Q1 field until Predict. Edits still predict nothing until Predict is pressed.
+    errs_at = ss.get("pred_field_errors", {})
+    with form_panel, st.container(border=True, key="bb_pred_form"):
         for gname, feats in groups.items():
             fieldset = st.container(key=f"bb_fs_{gname}")
             fieldset.html(f'<div class="bb-legend">{esc(titles[gname])}</div>')
@@ -426,38 +558,33 @@ else:
                     opts = P.era_options()
                     col.selectbox(label, [i for i, _ in opts], format_func=dict(opts).get, key=f"f_{f}", help=help_)
                 elif fi.kind == "int":
-                    col.number_input(label, step=1, key=f"f_{f}", help=help_, placeholder="blank = default")
+                    # value=None: a cleared field stays empty (refused on Predict) instead of turning into 0
+                    col.number_input(label, value=None, step=1, key=f"f_{f}", help=help_, placeholder="blank = default")
                 else:
-                    col.number_input(label, step=0.01, format="%.3f", key=f"f_{f}", help=help_, placeholder="blank = default")
+                    col.number_input(label, value=None, step=0.01, format="%.3f", key=f"f_{f}", help=help_,
+                                     placeholder="blank = default",
+                                     disabled=f == "q1_gap_pct" and bool(ss.get("f_q1_unknown")))
+                for msg in errs_at.get(f, []):            # this field's message(s) from the last Predict
+                    col.html(f'<div class="bb-ferr" role="alert">{esc(msg)}</div>')
                 if f == "q1_gap_pct":
-                    col.checkbox("Q1 gap unknown (impute from qualifying position)", key="f_q1_unknown")
-        submitted = st.form_submit_button("Predict", icon=":material/query_stats:", type="primary")
+                    col.checkbox("Q1 gap unknown (impute from qualifying position)", key="f_q1_unknown",
+                                 on_change=on_q1_toggle)
+                    if ss.get("f_q1_unknown"):
+                        col.caption("Estimated from the qualifying position when you press Predict.")
+        # on_predict marks the edited fields as "user" and checks the form before it is drawn
+        st.button("Predict", icon=":material/query_stats:", type="primary", on_click=on_predict)
 
-    if submitted:
-        values = {f: ss.get(f"f_{f}") for f in P.features()}
-        if ss.get("f_q1_unknown") or values["q1_gap_pct"] is None:
-            values["q1_gap_pct"] = float("nan")              # blank Q1 gap: the M1 GapImputer fills it
-            values["_q1_gap_unknown"] = True
-        # anything the user changed is now "user" (no longer gray)
-        prev = P.prefill(meta["driver_id"], meta["race_id"], {}, meta.get("season"), meta.get("what_if", False))["values"] \
-            if meta["race_id"] or meta.get("season") else {}
-        for f in P.features():
-            was = prev.get(f) if prev else None
-            blank_before = was is None or (isinstance(was, float) and math.isnan(was))
-            if prev and values[f] is not None and f != "q1_gap_pct" and \
-                    (blank_before or float(values[f]) != float(was)):
-                ss.pred_source[f] = "user"
-        # step 2 again: the M1 fill rules complete whatever the form still leaves blank (e.g. the qualifying
-        # slot and grid penalty after the user typed only a grid slot for a 2025 race)
-        values = P.complete(values, ss.pred_source, meta["race_id"], meta.get("season"), meta["driver_id"])
-        errors = P.validate(values)
+    predict_now = ss.pop("_predict", False)
+    if predict_now or ss.get("pred_field_errors"):
+        # the summary stays while the red field marks do (edits rerun the page now that it is not a st.form)
+        errors, values = ss.pred_check["errors"], ss.pred_check["values"]
         if errors:
             ss.pred_result = None
             with st.container(key="bb_stewards"):
                 st.html('<div class="bb-cap warn">Stewards\' decision</div>')
                 st.error("\n".join(f"- {e}" for e in errors), title="Some values are missing or out of range - "
                                                                       "no probability was computed")
-        else:
+        elif predict_now:
             with st.spinner("Scoring and explaining..."):
                 pred = P.predict(values, meta["driver"], meta["race"],
                                  [f for f, s in ss.pred_source.items() if s != "user"], meta["driver_id"],
@@ -488,6 +615,11 @@ else:
                 f'<div class="val">{pred.threshold * 100:.1f}%</div></div>'
                 f'<div class="bb-tile"><div class="lab">Actual finish</div><div class="val">{finish}</div></div>'
                 "</div>")
+        # what-if: a value edited in the form (values given in the chat message are "user" in the fill already)
+        fill_src = ss.pred_fill["source"]
+        if meta.get("race_id") is not None and any(s == "user" and fill_src.get(f) != "user"
+                                                   for f, s in ss.pred_source.items()):
+            st.caption("Actual finish is the real result of this race; your edited values make this a what-if.")
         left, right = st.columns(2)
         with left, st.container(key="bb_panel_shap"):
             st.html('<div class="bb-strip">Local explanation (SHAP, live for this row)</div>')

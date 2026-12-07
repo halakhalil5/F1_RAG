@@ -120,7 +120,7 @@ def rate_values(context: str) -> list[float]:
             continue
         header = None
         m = FEATURE_LINE.match(s)
-        if m and (_is_rate(m["label"]) or m["unit"] == "0-1"):
+        if m and (_is_rate(m["label"]) or m["unit"].strip("()") == "0-1"):      # unit "(0-1 scale)"
             out.append(float(m["val"]))
     return out
 
