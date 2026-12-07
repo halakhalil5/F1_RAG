@@ -24,7 +24,7 @@ from contracts import Entities, IntentResult, Turn
 from intents import INTENTS
 
 from .answer import DEFAULT_PROMPT_VERSION, answer
-from .classify import classify
+from .classify import classify, confident_other
 from .config import LOG_DIR
 from .entities import extract, is_what_if, merge_into_cache, resolve_choice, resolve_race
 from .gazetteer import load as load_gazetteer
@@ -87,6 +87,12 @@ class Session:
 
     def _resume(self, message, models, few_shot, pv, method) -> Optional[Turn]:
         p = self.pending
+        # the rules are confident about another intent: a new question, whatever its length (not out of scope:
+        # a reply such as "2025" to a prediction question stays an answer)
+        other = confident_other(message, p["intent_result"].intent)
+        if other and other != "out_of_scope":
+            self.pending = None
+            return None
         it_new = classify(message, None, method)
         ents: Entities = p["entities"]
         if p["kind"] == "ambiguous":
@@ -173,6 +179,8 @@ def clarifying_question(ents: Entities, intent: str, again: bool = False) -> str
     prefix = "Sorry, I still need to know: " if again else ""
     if ents.ambiguous:
         slot, cands = next(iter(ents.ambiguous.items()))
+        if cands and cands[0].get("pronoun"):          # "Compare him with X" after a head-to-head
+            return prefix + "Who do you mean: " + " or ".join(c["name"] for c in cands) + "?"
         opts = []
         for i, c in enumerate(cands, 1):
             extra = ""

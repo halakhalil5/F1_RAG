@@ -174,10 +174,25 @@ def followup_intent(message: str, last_intent: str) -> str:
 
 
 PERSON_PRONOUN = re.compile(r"\b(he|she|him|his|her|they|them|their)\b", re.I)
+COMPARE_PRONOUN = re.compile(r"\b(he|his|him|she|her)\b", re.I)
+CONFIDENT = 3.0          # rule score at which the rules are sure (HybridClassifier.CONFIDENT)
 
 
-def looks_like_followup(message: str, c: Cues) -> bool:
+def confident_other(message: str, last_intent: str | None, s: dict[str, float] | None = None) -> str | None:
+    """The intent the rules are confident about (top score >= CONFIDENT) if it differs from last_intent, else
+    None. Used so a short new question ("Tell me about Spa") is not taken as a follow-up, and (pipeline) so a
+    new question drops a pending clarification."""
+    s = s if s is not None else RuleClassifier().scores(message)
+    best = max(s, key=s.get)
+    return best if s[best] >= CONFIDENT and best != last_intent else None
+
+
+def looks_like_followup(message: str, c: Cues, last_intent: str | None = None,
+                        s: dict[str, float] | None = None) -> bool:
     words = re.findall(r"\w+", message)
+    # a message of <= 4 words is a new question when the rules are confident about another intent
+    if len(words) <= 4 and last_intent and confident_other(message, last_intent, s):
+        return False
     if FOLLOWUP_OPENER.search(message):
         return True
     # a short message counts as a follow-up only if it carries something to reuse the cache with
@@ -217,6 +232,13 @@ class RuleClassifier:
             s["season_history"] -= 1.5
         if c.circuits and not c.years and not c.gp_explicit:
             s["circuit_facts"] += 1.0
+        # "Tell me about Spa": an open question about a circuit alone is about the circuit
+        if c.circuits and not c.drivers and not c.constructors and not c.gp_explicit and \
+                re.search(r"\btell me about\b|\bwhat do you know about\b", low):
+            s["circuit_facts"] += 2.0
+        # "Compare him with Raikkonen": one named driver + a pronoun for the other = a head-to-head
+        if c.drivers == 1 and COMPARE_PRONOUN.search(low) and re.search(r"\bcompar\w*|\bvs\.?\b|\bversus\b", low):
+            s["head_to_head"] += 1.0
         if c.circuits:
             s["season_history"] -= 1.5          # season-level questions do not name a circuit
         if c.circuits and c.drivers and not c.gp_explicit:
@@ -243,7 +265,7 @@ class RuleClassifier:
         best = max(s, key=s.get)
         top = s[best]
         if top < self.MIN_SCORE:
-            if last_intent and looks_like_followup(message, c):
+            if last_intent and looks_like_followup(message, c, last_intent, s):
                 return IntentResult(intent=followup_intent(message, last_intent), score=1.0, method="cached",
                                     is_followup=True)
             if not F1_CUE.search(message) and not c.any_entity:
@@ -297,7 +319,8 @@ class EmbeddingClassifier:
         c = cues(message)
         rules = RuleClassifier().scores(message, c)
         has_intent_words = max(v for k, v in rules.items() if k != "out_of_scope") >= RuleClassifier.MIN_SCORE
-        if last_intent and looks_like_followup(message, c) and not has_intent_words and not OOS_RE.search(message):
+        if last_intent and looks_like_followup(message, c, last_intent, rules) and not has_intent_words \
+                and not OOS_RE.search(message):
             return IntentResult(intent=followup_intent(message, last_intent), score=1.0, method="cached",
                                 is_followup=True)
         s = self.scores(message)
@@ -320,7 +343,7 @@ class EmbeddingClassifier:
 class HybridClassifier:
     """Rules when they are confident (clear winner); embeddings for paraphrases the rules miss."""
     method = "hybrid"
-    CONFIDENT = 3.0
+    CONFIDENT = CONFIDENT
 
     def __init__(self):
         self.rules = RuleClassifier()

@@ -31,6 +31,114 @@ flowchart LR
 Questions and predictions share one knowledge graph: the explanation prompt receives pre-race graph facts
 (driver at the circuit, season so far, team reliability) filtered to `Race.date < scored race date`.
 
+### 1.1 Session state: entity cache, follow-ups and clarification
+
+Each browser session keeps a `Session` object (`f1rag/pipeline.py`) with the entity cache, the last intent,
+any open clarifying question and the turn history.
+
+**Entity cache.** After every answered question the resolved slots (driver, driver_b, constructor, circuit,
+gp, race, season / year range, metric) are merged into the cache (`entities.merge_into_cache`):
+* a slot the new question names replaces the cached one; other slots stay;
+* slots that belong together are replaced together: a season replaces a year range (and back), and gp,
+  circuit and race replace each other, so the cache never shows a circuit of a different Grand Prix;
+* a second driver from a comparison is dropped when a later non-comparison question names a driver;
+* the metric is kept only for the next question;
+* refusals, rephrase requests and clarifying turns do not change the cache.
+
+**Follow-ups.** A message is a follow-up when it starts with "and", "what about", "how about", "same
+for"… or is very short (4 words or fewer) and names an entity, a year or a pronoun, unless the rule
+classifier is confident about a different intent. A follow-up keeps the cached intent and reuses the cached
+slots it does not name; a pronoun (he, his, him…) reuses the cached driver. In a head-to-head, "him" takes the
+cached driver, and the system asks which driver is meant if the cache holds two.
+
+| Message | Result |
+|---|---|
+| How many wins did Hamilton have in 2019? | driver Hamilton, season 2019 |
+| And in 2020? | season replaced; driver from the cache |
+| What about Norris? | driver replaced; season 2020 kept |
+| What is the capital of France? | refusal; cache unchanged |
+| How many points did he score in 2019? | driver Norris from the cache |
+
+**Clarification.** A missing required slot ("Who won the Monaco Grand Prix?") or an ambiguous name
+("Schumacher") opens a clarifying question; the reply (a year, a name or a number from the list) completes
+the original question. A clearly new question instead of a reply drops the open question; an unclear reply
+repeats it.
+
+**Traceability.** The sidebar's Strategy board shows the cache after every turn with a FROM CACHE tag on the
+slots the last answer reused, and the retrieval trace marks each entity's source. Every turn is logged to
+`logs/turns-YYYYMMDD.jsonl` (message, intent, entities, template, Cypher, rows, prompt, answers, model,
+latency, tokens, settings).
+
+### 1.2 Prediction input (form design and validation)
+
+The form has one field per Milestone 1 feature (21), grouped as in M1: grid, qualifying, driver form before the
+race, team form before the race, and context. Every field has a label, a unit, help text with its meaning, its
+valid range, its typical range and where its current value came from.
+
+**Input types.**
+* Whole numbers (positions, counts): number input with step 1.
+* Rates and shares (0-1) and gaps: number input with step 0.01, shown with 3 decimals.
+* Yes/no flags: a Yes/No list, so no other value can be entered.
+* Regulation era: a list of the M1 era names, so only eras the model was trained on can be chosen.
+
+**Valid ranges.** The hard limits are the minimum and maximum of each feature in the M1 training data
+(`artifacts/feature_ranges.csv`). The random forest never saw values outside them, so a probability there would
+be an extrapolation we cannot trust; such values are refused instead of clipped, so the user sees why. The help
+text also shows the 1%-99% range as the typical values.
+
+| Group | Feature (form label) | Input | Valid range | Typical (1-99%) | Unit |
+|---|---|---|---|---|---|
+| Grid | Starting grid position | whole number | 1-34 | 1-26 | slot |
+| Grid | Starts from the pit lane | yes/no | 0/1 | | |
+| Grid | Number of starters | whole number | 6-34 | 15-30 | cars |
+| Qualifying | Qualifying position | whole number | 1-34 | 1-26 | place |
+| Qualifying | Qualifying session data exists | yes/no | 0/1 | | |
+| Qualifying | Gap to fastest Q1 time | decimal, or "unknown" | 0-44.78 | 0-8.65 | % |
+| Qualifying | Grid places lost to penalties | whole number | 0-23 | 0-4 | places |
+| Driver form | Driver's championship position before the race | whole number | 1-102 | 1-38 | place |
+| Driver form | Driver's share of the leader's points | decimal | 0-1 | 0-1 | 0-1 |
+| Driver form | No standing yet this season | yes/no | 0/1 | | |
+| Driver form | Driver podium rate, last 5 races | decimal | 0-1 | 0-1 | 0-1 |
+| Driver form | Driver has no recent races | yes/no | 0/1 | | |
+| Driver form | Career starts before this race | whole number | 0-402 | 0-300 | races |
+| Driver form | Average finish gap to team-mate, last 5 | decimal | -24 to 24 | -10.3 to 10 | places (negative = ahead) |
+| Driver form | No team-mate comparison available | yes/no | 0/1 | | |
+| Team form | Team's championship position before the race | whole number | 1-20 | 1-16 | place |
+| Team form | Team podium rate, last 5 races | decimal | 0-1 | 0-0.8 | 0-1 |
+| Team form | Team mechanical DNF rate, last 5 races | decimal | 0-1 | 0-0.83 | 0-1 |
+| Team form | Team has no recent races | yes/no | 0/1 | | |
+| Context | Season opener | yes/no | 0/1 | | |
+| Context | Regulation era | era list | 1950-57 ... 2022-25 (index 0-8) | | |
+
+**Consistency rules** (combinations the M1 fill rules never produce, so the model never saw them):
+* the Q1 gap needs "Qualifying session data exists" = yes;
+* a pit-lane starter needs a grid slot near the back (at least the number of starters minus 5);
+* a season opener must have "No standing yet" = yes;
+* "No standing yet" = yes requires championship position = number of starters and points share 0;
+* "Driver has no recent races" = yes requires podium rate 0 and "No team-mate comparison" = yes;
+* "No team-mate comparison" = yes requires a team-mate gap of 0 (and the similar team rule).
+
+**Where values come from (gray = not given by the user).**
+* From chat: values in the message (grid, pole, qualifying position, grid penalty, pit-lane start) are user
+  values; everything else is filled in gray.
+* Load a real race: the driver's real pre-race row from the M1 feature table (1950-2024); for later races the
+  values are computed from earlier races with the M1 definitions; what cannot be computed (grid, qualifying,
+  standing) gets the M1 default.
+* Manual input: the M1 defaults (no standing yet, 20 starters, the M1 fill rules for the rest).
+* Every field starts with a value and stays editable; a changed value is no longer gray (a user value).
+
+**Refusal.** Pressing Predict validates the form as it is: an empty field (the user cleared it), a value
+outside its range, a non-whole number where one is required, or a rule conflict is refused. The field gets a
+red border and a short message under it, a summary list is shown, and no probability is computed. The only
+field that may stay empty is the Q1 gap when "Q1 gap unknown" is ticked; the M1 imputer then estimates it
+from the qualifying position.
+
+**Helpers.** "Default values" restores the values of the current mode (the loaded race, the chat pre-fill or the
+M1 defaults). "Manual input" forgets the loaded race and starts from the M1 defaults. Changing the race
+selectors without pressing Load shows a warning. After a real race is loaded, the actual finish is shown; if
+the user edited values, a caption says it is the real result and the edited values make a what-if. In manual
+mode the actual finish is "unknown".
+
 ## 2. Question types and examples
 
 | Intent | Entities needed | Example | Template(s) | Hops |
@@ -136,7 +244,7 @@ non-podiums) × 4 models, 0 API errors. The metrics:
 | gpt-oss-120b | 0.889 | 0.808 | 0.667 | 0.000 | 1.13 | 344 |
 | gpt-oss-20b | 0.889 | 0.815 | **1.000** | 0.167 | 0.59 | 260 |
 | qwen3.8-27b | 0.889 | 0.806 | **1.000** | 0.333 | 3.03 | 305 |
-| allam-2-7b | 0.167 | 0.306 | 0.667 | 0.167 | 0.87 | 389 |
+| allam-2-7b | 0.167 | 0.306 | 0.333 | 0.167 | 0.87 | 389 |
 
 Reading the flagged answers by hand:
 * **allam-2-7b does not explain the model.** It names features outside the SHAP list and invents statistics
@@ -175,9 +283,9 @@ and `causal_flag` in `eval/results/qualitative_sheet.csv` (40 questions x each m
 
 ## 6. Error analysis
 
-**TODO (run `python -m eval.eval_qa`)**: failures grouped by stage (intent, entity, query, model misread the
-rows, hallucination). `eval/results/qa_error_analysis.md` covers the pipeline stages. Misreads and
-hallucinations come from `llm_answers.csv` (`extra_numbers`, `extra_names`).
+Failures are grouped by stage (intent, entity, query, model misread the rows, hallucination).
+`eval/results/qa_error_analysis.md` covers the pipeline stages. Misreads and hallucinations come from
+`llm_answers.csv` (`extra_numbers`, `extra_names`).
 
 Pipeline stages (`python -m eval.eval_qa`, 36 items through the real pipeline against the live graph): **36/36
 correct** for intent, entities, template and status. The only failure in the first run was an intent error: the
@@ -190,7 +298,7 @@ Language-model errors (from `llm_answers.csv`):
   question's wording.
 * **Hallucination from the few-shot examples**: allam-2-7b with few-shot answered a Norris question with
   "…while Charles Leclerc secured 2 podiums" and added "Mercedes" to a Monaco answer. These facts come from
-  the worked examples, not the context. 27 of its 35 v1 few-shot answers were unfaithful.
+  the worked examples, not the context. 28 of its 35 v1 few-shot answers were unfaithful.
 * **Hallucination on empty context**: allam-2-7b gave Fangio "3 pole positions" (v1 few-shot) and "1 pole
   position" (v2 zero-shot) in 1955, where the graph has no qualifying rows.
 * **Omission**: v2 answers to "Who won…?" sometimes drop the team (correctness 0.5). The fact is right but
@@ -205,18 +313,17 @@ Known examples found during development:
 
 ## 7. Before-and-after notes
 
-* **Zero-shot vs few-shot**: few-shot did not help any model.
+* **Zero-shot vs few-shot**: Few-shot gave at most a tiny correctness gain for two models with prompt v2 (+0.016 and +0.005), but cost about 1.8× the input tokens and 2.2-4.4× the latency, lowered gpt-oss-120b's faithfulness (1.000 → 0.943), and made the 7B model copy facts from the examples.
   * Correctness was equal or lower with few-shot (prompt v1: gpt-oss-120b 1.000 → 0.984, gpt-oss-20b
     0.919 → 0.855, allam 0.871 → 0.425).
-  * It cost about 1.8× the input tokens and 2–3× the latency.
   * For the 7B model it was harmful: facts from the examples leaked into its answers (faithfulness
-    0.857 → 0.229).
+    0.857 → 0.200).
   * Decision: zero-shot by default. Few-shot stays a toggle in the app.
 * **Prompt v1 → v2**: v2 adds "answer first", "no arithmetic of your own", "only the asked metric's columns"
   and "keep row order".
   * In the first run (v1, zero-shot), faithfulness was the weakest metric for the deployed model
     (gpt-oss-120b: correctness 1.000, faithfulness 0.943).
-  * v2 raised it to 1.000 (gpt-oss-120b) and lifted allam few-shot from 0.229 to 0.486.
+  * v2 raised it to 1.000 (gpt-oss-120b) and lifted allam few-shot from 0.200 to 0.429.
   * The cost was correctness 1.000 → 0.919 for gpt-oss-120b, mostly shorter answers that drop the team
     name, plus the one misread above.
   * We keep v2 as the default: an omitted detail is a smaller failure for a grounded assistant than an
@@ -232,28 +339,28 @@ more with the line "These values are not in the results, remove them: …". If t
 is replaced by the direct reading of the rows. Retry latency and tokens are counted in the totals.
 
 Same models, same gold rows (35 cases); check-off reuses the saved answers and only retries call the API
-(`python -m eval.eval_llm --check-eval`, 47 calls; results in `eval/results/llm_summary_check.md`).
+(`python -m eval.eval_llm --check-eval`, 48 calls; results in `eval/results/llm_summary_check.md`).
 
 | Model | Config | Correctness | Faithfulness | Refusal | Retry rate | Fallback rate | Mean latency incl. retry (s) | Mean tokens in / out |
 |---|---|---|---|---|---|---|---|---|
 | gpt-oss-120b | v1 zero, off | 1.000 | 0.943 | 1.00 | 0 | 0 | 1.36 | 461 / 87 |
-| gpt-oss-120b | v1 zero, on | 0.984 | 1.000 | 1.00 | 0.086 | 0.057 | 2.15 | 504 / 95 |
+| gpt-oss-120b | v1 zero, on | 0.984 | 1.000 | 1.00 | 0.086 | 0.057 | 1.49 | 504 / 95 |
 | gpt-oss-120b | v2 zero, off | 0.919 | 1.000 | 1.00 | 0 | 0 | 1.93 | 560 / 88 |
-| gpt-oss-120b | v2 zero, on | 0.919 | 1.000 | 1.00 | 0.057 | 0.057 | 2.57 | 591 / 93 |
+| gpt-oss-120b | v2 zero, on | 0.919 | 1.000 | 1.00 | 0.057 | 0.057 | 1.95 | 591 / 92 |
 | qwen3.8-27b | v1 zero, off | 0.984 | 0.971 | 1.00 | 0 | 0 | 1.01 | 444 / 46 |
 | qwen3.8-27b | v1 zero, on | 0.984 | 0.971 | 1.00 | 0 | 0 | 1.01 | 444 / 46 |
 | qwen3.8-27b | v2 zero, off | 0.935 | 0.971 | 1.00 | 0 | 0 | 1.90 | 548 / 38 |
 | qwen3.8-27b | v2 zero, on | 0.935 | 0.971 | 1.00 | 0 | 0 | 1.90 | 548 / 38 |
 | gpt-oss-20b | v1 zero, off | 0.919 | 1.000 | 1.00 | 0 | 0 | 1.35 | 461 / 89 |
-| gpt-oss-20b | v1 zero, on | 0.952 | 1.000 | 1.00 | 0.057 | 0.029 | 1.98 | 487 / 92 |
+| gpt-oss-20b | v1 zero, on | 0.952 | 1.000 | 1.00 | 0.057 | 0.029 | 1.38 | 487 / 92 |
 | gpt-oss-20b | v2 zero, off | 0.887 | 1.000 | 1.00 | 0 | 0 | 1.98 | 560 / 78 |
-| gpt-oss-20b | v2 zero, on | 0.919 | 1.000 | 1.00 | 0.057 | 0.029 | 2.82 | 591 / 81 |
+| gpt-oss-20b | v2 zero, on | 0.919 | 1.000 | 1.00 | 0.057 | 0.057 | 2.00 | 591 / 81 |
 | allam-2-7b | v1 zero, off | 0.871 | 0.857 | 1.00 | 0 | 0 | 3.04 | 486 / 92 |
 | allam-2-7b | v1 zero, on | 0.919 | 0.886 | 1.00 | 0.143 | 0.143 | 3.08 | 558 / 107 |
 | allam-2-7b | v2 zero, off | 0.860 | 0.857 | 0.75 | 0 | 0 | 3.93 | 597 / 76 |
-| allam-2-7b | v2 zero, on | 0.925 | 0.914 | 0.75 | 0.143 | 0.114 | 3.98 | 691 / 89 |
-| allam-2-7b | v1 few, off | 0.425 | 0.229 | 0.75 | 0 | 0 | 7.70 | 951 / 98 |
-| allam-2-7b | v1 few, on | 0.871 | 0.800 | 0.75 | 0.800 | 0.657 | 14.53 | 1730 / 188 |
+| allam-2-7b | v2 zero, on | 0.925 | 0.886 | 0.75 | 0.143 | 0.143 | 3.98 | 691 / 89 |
+| allam-2-7b | v1 few, off | 0.425 | 0.200 | 0.75 | 0 | 0 | 7.70 | 951 / 98 |
+| allam-2-7b | v1 few, on | 0.935 | 0.829 | 0.75 | 0.829 | 0.714 | 14.90 | 1761 / 185 |
 
 Because the checker and the faithfulness metric look for similar things, faithfulness with the check on is
 expected to be high by construction, so we also report retry rate, fallback rate, correctness and extra
@@ -261,11 +368,11 @@ latency as the real cost/benefit.
 
 What the table shows:
 * **Large models: small effect.** gpt-oss-120b v1 reached faithfulness 1.000 (from 0.943) at a cost of one
-  correctness point and +0.8 s per answer on average; with v2 it was already 1.000, so the check only added
+  correctness point and +0.13 s per answer on average; with v2 it was already 1.000, so the check only added
   latency. Prompt v2 and the check fix the same problem; with v2 the check is a safety net.
-* **Small model: large effect.** allam-2-7b few-shot went from faithfulness 0.229 to 0.800 and correctness
-  0.425 to 0.871, but 80% of answers needed a retry, 66% were replaced by the direct reading, and latency
-  doubled (7.7 s to 14.5 s). The check does not make allam few-shot usable: it mostly hides its answers.
+* **Small model: large effect.** allam-2-7b few-shot went from faithfulness 0.200→0.829 and correctness
+  0.425→0.935, but 83% of answers needed a retry, 71% were replaced by the direct reading, and latency
+  doubled (7.7 s to 14.9 s). The check does not make allam few-shot usable: it mostly hides its answers.
 * **Correctness can rise with the check** (gpt-oss-20b 0.887 to 0.919) partly because the fallback text
   repeats every column of the rows, so it contains the gold facts by construction.
 * **The checker and the metric disagree on a few answers.** qwen's one unfaithful answer (0.971) was never
@@ -277,6 +384,7 @@ What the table shows:
   turn an answer into a refusal.
 * **Decision:** the check stays optional (off by default). For the default models it adds latency without
   changing faithfulness; it is useful as a safeguard if a weaker model is selected.
+
 ## 8. Improvements made
 
 | Issue found | Fix |
@@ -293,6 +401,11 @@ What the table shows:
 | Follow-up "How many points did he score…?" sent to the team intent | keep the previous intent when a pronoun refers back and the rules agree |
 | Correctness metric demanded every column, penalising focused answers | gold facts = the asked metric's column(s); first row only for "most / fastest" questions |
 | Prediction pre-fill started from training medians with every "no data" flag at 0 (a debutant got median form; a season opener kept last year's standing) | same order as M1: collect values (user; lookup row for 1950-2024, never recomputed; for 2025+ computed from earlier races with the M1 definitions; what cannot be fetched (grid, qualifying, standing) is asked from the user and defaulted if left blank; a what-if is defaulted without asking), then the M1 fill rules set each default with its flag, only the Q1 gap is left to the pipeline's GapImputer, then `predict_proba`. Rules hold on all 24,588 M1 rows; the history estimates match the lookup on 1,500 real rows; contradictory edits in the form are refused |
+| The cache showed slots from different questions (the 2020 British GP next to circuit Monaco; an old second driver) | gp, circuit and race are replaced together; driver_b is dropped after a non-comparison question |
+| A short new question was taken as a follow-up ("Tell me about Spa" answered "who won the 2020 Belgian GP") | a short message is a follow-up only if the rules are not confident about a different intent |
+| A new question typed during a clarification reused an old race from the cache | a cached race is reused only for the same Grand Prix; a clearly new question drops the open clarification |
+| "Compare him with Räikkönen" asked for a second driver | "him" takes the cached driver; ambiguous after a head-to-head, so the system asks which one |
+| The answer check and the faithfulness metric accepted v × 100 for every value between 0 and 1, so a count of 1 let a leaked "100 points" pass (allam's Williams answer showed "Check: passed") | the percentage form is allowed only for rate columns (reliability, rates, shares); 5 new tests; saved answers and explanations rescored without new calls (3 of 560 answers and 2 of 24 explanations changed, all allam) |
 
 ## 9. Remaining limitations
 

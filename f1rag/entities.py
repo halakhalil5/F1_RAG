@@ -34,6 +34,8 @@ YEAR_RE = re.compile(r"\b(19[5-9]\d|20[0-3]\d)\b")
 PRONOUN_RE = re.compile(r"\b(he|his|him|she|her|they|their|them)\b", re.I)
 CTOR_INTENTS = {"constructor_performance", "head_to_head", "pit_stops"}
 TIME_SLOTS = ("season", "year_from", "year_to")
+PLACE_SLOTS = ("gp", "circuit", "race")
+COMPARE_PRONOUN_RE = re.compile(r"\b(he|his|him|she|her)\b", re.I)   # a person in "Compare him with X"
 
 
 # --------------------------------------------------------------------------- metric keywords
@@ -377,6 +379,19 @@ def extract(message: str, intent: str, cache: dict | None = None, is_followup: b
     if intent == "head_to_head" and len(drivers) == 1 and (is_followup or "driver" in c_vals) \
             and "driver" in c_vals and not PRONOUN_RE.search(message):
         d_slots = ["driver_b"] if is_followup else ["driver"]
+    # "Compare him with X": the pronoun is the cached driver; after a head-to-head (two cached drivers) ask
+    # which one is meant; with no cached driver the slots fill as before (and the second driver is asked)
+    pronoun_h2h = False
+    if intent == "head_to_head" and len(drivers) == 1 and drivers[0][0] == "ok" \
+            and COMPARE_PRONOUN_RE.search(message) and "driver" in c_vals:
+        named = drivers[0][1]
+        if "driver_b" in c_vals and named not in (c_vals["driver"], c_vals["driver_b"]):
+            ents.ambiguous["driver"] = [{"id": c_vals[k], "name": g.driver_name(c_vals[k]), "pronoun": True}
+                                        for k in ("driver", "driver_b")]
+            vals["driver_b"], drivers, pronoun_h2h = named, [], True
+        elif "driver_b" not in c_vals and named != c_vals["driver"]:
+            vals["driver"], vals["driver_b"], drivers, pronoun_h2h = c_vals["driver"], named, [], True
+            ents.from_cache.append("driver")
     for slot, (status, val) in zip(d_slots, drivers):
         if status == "ok":
             vals[slot] = val
@@ -438,9 +453,23 @@ def extract(message: str, intent: str, cache: dict | None = None, is_followup: b
             reuse(slot)
         elif slot in spec["required"] and not (names_own and slot in ("driver", "driver_b", "constructor")):
             reuse(slot)
+    if pronoun_h2h and not has_time_now:              # "him" refers to the last turn: keep its season too
+        for s in TIME_SLOTS:
+            reuse(s)
     if intent == "qualifying_grid" and not is_followup and not ({"race", "driver"} & set(vals)) \
             and not ents.ambiguous:
         reuse("race") if "race" in c_vals else reuse("driver")
+    # a cached race must belong to the Grand Prix / circuit of this message (or the pending question): if not,
+    # drop it and resolve the race again from GP/circuit + season (or ask for the season)
+    stale_race = False
+    if "race" in ents.from_cache and vals.get("race") in g.races:
+        r = g.races[vals["race"]]
+        gp_now, circ_now = vals.get("gp"), vals.get("circuit")
+        if (gp_now and r["key"] != gp_now and r["circuitId"] not in g.circuits_by_key.get(gp_now, ())) \
+                or (circ_now is not None and r["circuitId"] != circ_now):
+            vals.pop("race")
+            ents.from_cache.remove("race")
+            stale_race = True
     if intent == "season_history" and "season" not in vals and "year_from" not in vals \
             and not has_time_now:
         for s in TIME_SLOTS:
@@ -455,7 +484,7 @@ def extract(message: str, intent: str, cache: dict | None = None, is_followup: b
     if needs_race:
         new_place = "gp" in named_now or "circuit" in named_now
         season = vals.get("season")
-        if new_place or (has_time_now and ("gp" in vals or "race" in vals or "circuit" in vals)):
+        if new_place or stale_race or (has_time_now and ("gp" in vals or "race" in vals or "circuit" in vals)):
             if "race" in vals and "race" in ents.from_cache and "gp" not in vals:
                 vals["gp"] = g.races[vals["race"]]["key"]
             gp_key = vals.get("gp")
@@ -524,13 +553,20 @@ def extract(message: str, intent: str, cache: dict | None = None, is_followup: b
 
 def merge_into_cache(cache: dict, ents: Entities, intent: str) -> dict:
     """Store the newly resolved slots; slots the message did not name stay as they were.
-    A new time slot replaces the whole time group (season vs range)."""
+    A new time slot replaces the whole time group (season vs range); likewise a new Grand Prix / circuit /
+    race replaces the place group (no Monaco circuit next to the British GP). A new single driver outside a
+    head-to-head drops the old second driver."""
     vals = dict(cache.get("values", {}))
     names = dict(cache.get("names", {}))
-    if any(k in ents.values for k in TIME_SLOTS):
-        for k in TIME_SLOTS:
-            vals.pop(k, None)
-            names.pop(k, None)
+    for group in (TIME_SLOTS, PLACE_SLOTS):
+        if any(k in ents.values for k in group):
+            for k in group:
+                if k not in ents.values:
+                    vals.pop(k, None)
+                    names.pop(k, None)
+    if "driver" in ents.values and "driver_b" not in ents.values and intent != "head_to_head":
+        vals.pop("driver_b", None)
+        names.pop("driver_b", None)
     for k, v in ents.values.items():
         if k == "features":
             continue
