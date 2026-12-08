@@ -20,6 +20,8 @@ BANK = {
         "How well did DRIVER do in the YEAR season?",
         "Compare DRIVER's YEAR and YEAR seasons",
         "How did DRIVER do in YEAR compared with YEAR?",
+        "How many fastest laps did DRIVER set in YEAR?",
+        "Number of fastest laps for DRIVER at CIRCUIT",
     ],
     "head_to_head": [
         "Who finished ahead more often, DRIVER or DRIVER at TEAM?",
@@ -56,6 +58,9 @@ BANK = {
         "Which team won the YEAR GP Grand Prix?",
         "How many DNFs were there at the YEAR GP Grand Prix?",
         "Did DRIVER finish the YEAR GP Grand Prix?",
+        "Who set the fastest lap at the YEAR GP Grand Prix?",
+        "What was DRIVER's fastest lap time at CIRCUIT YEAR?",
+        "Quickest race lap of the YEAR GP Grand Prix",
     ],
     "circuit_facts": [
         "Where is the CIRCUIT circuit?",
@@ -120,7 +125,7 @@ BANK = {
     "out_of_scope": [
         "What's the capital of France?",
         "Who is the best F1 driver of all time?",
-        "What was DRIVER's fastest lap time at CIRCUIT YEAR?",
+        "What is the all-time lap record at CIRCUIT?",
         "How much does DRIVER earn per year?",
         "What will the weather be like at the next race?",
         "Tell me a joke",

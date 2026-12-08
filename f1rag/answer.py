@@ -199,7 +199,41 @@ EXPLAIN_TASK = [
     "Only mention features, values and graph facts listed above. Do not invent any number, name or fact.",
     "If graph facts are given, you may cite one or two as supporting context (they are from races before this one).",
     "If the actual finish is given, you may mention it in one short sentence at the end.",
+    "Read each value as its note in brackets says: a rate is a share, not a count; a negative team-mate gap "
+    "means finishing AHEAD of the team-mate; a value marked 'default' is a placeholder, not a real result.",
 ]
+
+_RATES = {"drv_podium_last5": "of the driver's last 5 starts were podiums", "team_podium_rate_last5":
+          "of the team's last 5 races had a podium", "team_mech_dnf_rate_last5":
+          "of the team's recent entries retired with a mechanical failure"}
+
+
+def value_note(f: str, x: dict) -> str:
+    """What a feature value means, so a language model cannot misread a rate as a count, flip the sign of the
+    team-mate gap, or treat an M1 "no data" default as a real result (misreads found in the first run, §4)."""
+    v = x.get(f)
+    if v is None or v != v:
+        return ""
+    if f in _RATES:
+        return f"{v * 100:.0f}% {_RATES[f]} (a share, not a count)"
+    if f in ("drv_champ_rank_before", "drv_points_share_before") and x.get("no_standing_yet") == 1:
+        return "default: no championship standing yet this season (first race), not a real position"
+    if f == "team_champ_rank_before" and x.get("is_season_opener") == 1:
+        return "default: no team standing yet at a season opener, not a real position"
+    if f == "drv_points_share_before":
+        return f"{v * 100:.0f}% of the championship leader's points"
+    if f == "teammate_gap_last5":
+        if x.get("teammate_gap_missing") == 1:
+            return "default: no recent team-mate comparison available"
+        if v < 0:
+            return f"finished on average {abs(v):g} places AHEAD of the team-mate"
+        return f"finished on average {v:g} places behind the team-mate" if v > 0 else "level with the team-mate"
+    if f == "drv_starts_before" and v == 0:
+        return "debut: no earlier starts"
+    if f in ("pit_lane_start", "has_quali", "no_standing_yet", "drv_no_recent_history", "teammate_gap_missing",
+             "team_no_recent_history", "is_season_opener"):
+        return "yes" if v == 1 else "no"
+    return ""
 
 
 def _pp(v: float) -> str:
@@ -223,10 +257,14 @@ def explain_context(p: Prediction) -> str:
     def unit(f):        # "= 0 0-1" read as "= 0-1": the 0-1 scale is written in brackets
         return "(0-1 scale)" if info[f].unit == "0-1" else info[f].unit
 
+    def line(f, c):
+        note = value_note(f, p.features)
+        return f"- {info[f].label} = {val(f)} {unit(f)}".rstrip() + (f" [{note}]" if note else "") + f": {_pp(c)}"
+
     lines.append("\nFeatures that pushed the probability UP (local SHAP contribution):")
-    lines += [f"- {info[f].label} = {val(f)} {unit(f)}: {_pp(c)}" for f, c in p.top_up] or ["- none"]
+    lines += [line(f, c) for f, c in p.top_up] or ["- none"]
     lines.append("Features that pushed the probability DOWN:")
-    lines += [f"- {info[f].label} = {val(f)} {unit(f)}: {_pp(c)}" for f, c in p.top_down] or ["- none"]
+    lines += [line(f, c) for f, c in p.top_down] or ["- none"]
     if p.defaulted:
         lines.append("Values not given by the user (taken from data or defaults): " +
                      ", ".join(info[f].label for f in p.defaulted if f in info))

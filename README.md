@@ -64,7 +64,7 @@ streamlit run app.py
 |---|---|
 | `python -m eval.eval_intents` | accuracy + confusion matrix: rules vs embeddings vs hybrid (70 labelled questions + follow-ups) |
 | `python -m eval.tune_embedding` | embedding min-score / margin chosen by leave-one-out on the example bank |
-| `python -m eval.eval_qa` | 36 QA items through the real pipeline; error analysis by stage |
+| `python -m eval.eval_qa` | 40 QA items through the real pipeline; error analysis by stage |
 | `python -m eval.eval_llm` | all models x zero/few-shot x prompt v1/v2 on the same gold rows: correctness, faithfulness, refusal, latency, tokens |
 | `python -m eval.eval_llm --rescore` | re-grades the saved answers with the current metrics, no API calls (`llm_summary.md`) |
 | `python -m eval.eval_llm --check-eval` | answer check (post-generation) off vs on for prompt v1/v2 zero-shot, all models (+ v1 few-shot for allam), reusing the saved answers: `llm_summary_check.md` |
@@ -122,9 +122,9 @@ concatenated into a query). Every template ends with `LIMIT` or an aggregation.
 
 * Anything outside Formula 1 ("What's the capital of France?").
 * Opinions and rankings by taste ("Who is the best driver of all time?").
-* Data the graph does not hold: lap times / fastest laps / lap records, tyres, weather, salaries and
+* Data the graph does not hold: lap-by-lap times / all-time lap records, tyres, weather, salaries and
   personal facts, sprint results, standings tables, seasons after 2024.
-* Questions the graph covers but has no rows for (e.g. pit stops before 2011, qualifying before 1994) get
+* Questions the graph covers but has no rows for (e.g. pit stops before 2011, qualifying before 1994, fastest laps before 2004) get
   "The knowledge graph has no data for that question." The language model is never asked to fill the gap.
 
 ## Repository layout

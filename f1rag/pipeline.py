@@ -15,23 +15,26 @@ from __future__ import annotations
 import datetime as dt
 import json
 import math
+import re
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Optional
 
 from contracts import Entities, IntentResult, Turn
-from intents import INTENTS
+from intents import GRAPH_INTENTS, INTENTS
 
 from .answer import DEFAULT_PROMPT_VERSION, answer
-from .classify import classify, confident_other
+from .classify import RuleClassifier, classify, confident_other
 from .config import LOG_DIR
-from .entities import extract, is_what_if, merge_into_cache, resolve_choice, resolve_race
+from .entities import (DEFAULT_METRIC, detect_metric, extract, is_what_if, merge_into_cache, resolve_choice,
+                       resolve_race)
 from .gazetteer import load as load_gazetteer
 from .templates import retrieve, scope_of
 
 REFUSAL = ("I don't have the knowledge to answer that. I can only answer questions that the Formula 1 knowledge "
-           "graph (seasons 1950-2024) covers: driver and team results, head-to-heads, race results, circuits, "
+           "graph (seasons 1950-2024) covers: driver and team results, head-to-heads, race results, fastest laps (2004+), "
+           "circuits, "
            "qualifying and grid, pit stops (2011+), season facts, and podium predictions.")
 REPHRASE = ("I'm not sure which kind of question that is - could you rephrase it? For example: "
             "\"How many podiums did Leclerc get in 2022?\", \"Who won the 2019 German Grand Prix?\" or "
@@ -46,6 +49,7 @@ class Session:
     last_intent: Optional[str] = None
     pending: Optional[dict] = None              # open clarification
     prediction_request: Optional[dict] = None   # set when a chat message routes to the prediction view
+    multi_rest: Optional[tuple] = None          # unanswered parts of a two-part message, waiting on a clarification
     turns: list[Turn] = field(default_factory=list)
     session_id: str = field(default_factory=lambda: uuid.uuid4().hex[:8])
 
@@ -56,8 +60,17 @@ class Session:
         message = message.strip()
         self._answer_check = answer_check          # read by _continue when the models are called
         turn = None
+        rest, self.multi_rest = self.multi_rest, None
         if self.pending:
             turn = self._resume(message, models, few_shot, prompt_version, intent_method)
+            if turn is not None and rest:
+                if turn.status in ("clarify", "rephrase"):
+                    self.multi_rest = rest             # still clarifying: the other part keeps waiting
+                else:                                  # clarified: now answer the part that was waiting
+                    self.turns.append(turn)
+                    log_turn(turn, self.session_id, {"multi_question": f"{rest[2]}/{len(rest[1])}"})
+                    turn = self._multi(rest[0], rest[1], models, few_shot, prompt_version, start=rest[2],
+                                       after_clarify=True)
         if turn is None:
             turn = self._fresh(message, models, few_shot, prompt_version, intent_method)
         self.turns.append(turn)
@@ -77,6 +90,9 @@ class Session:
 
     # ------------------------------------------------------------------ stages
     def _fresh(self, message, models, few_shot, pv, method) -> Turn:
+        parts = split_question(message)
+        if parts:
+            return self._multi(message, parts, models, few_shot, pv)
         it = classify(message, self.last_intent, method)
         if it.needs_rephrase or it.intent is None:
             return Turn(message=message, intent=it, clarifying_question=REPHRASE, status="rephrase")
@@ -167,11 +183,62 @@ class Session:
                                   models))
         return Turn(message=message, intent=it, entities=ents, retrieval=ret, answers=answers)
 
+    def _multi(self, message, parts, models, few_shot, pv, start: int = 0, after_clarify: bool = False) -> Turn:
+        """One message, two questions ("Who won and who took pole at the 2019 German GP?"): each part is answered
+        as its own turn, in order. Entities come from the whole message (the race is often named only once); the
+        metric comes from the part itself. The turn message is "<question for the LLM> / <shown>".
+        If a part needs a clarification, the parts after it wait (multi_rest) and run once it is answered, then
+        reusing the clarified slots from the entity cache."""
+        turn = None
+        for i in range(start, len(parts)):
+            part, intent = parts[i]
+            it = IntentResult(intent=intent, score=0.0, method="rules (multi-question)")
+            ents = extract(part, intent, self.cache, True) if after_clarify else \
+                extract(message, intent, self.cache, False)
+            if intent in DEFAULT_METRIC:
+                metric = detect_metric(part, intent) or DEFAULT_METRIC[intent]
+                ents.values["metric"] = ents.names["metric"] = metric
+            shown = message if i == 0 else f"↳ part {i + 1} of your message: {part}"
+            turn = self._continue(f"{part} / {shown}", it, ents, models, few_shot, pv)
+            if turn.status in ("clarify", "rephrase"):
+                self.multi_rest = (message, parts, i + 1) if i + 1 < len(parts) else None
+                return turn
+            if i == len(parts) - 1:
+                return turn                           # process() appends and logs the last turn
+            self.turns.append(turn)
+            log_turn(turn, self.session_id, {"multi_question": f"{i + 1}/{len(parts)}"})
+        return turn
+
     def _clarify(self, message, it: IntentResult, ents: Entities, again: bool = False) -> Turn:
         self.pending = {"kind": "ambiguous" if ents.ambiguous else "missing", "intent_result": it,
                         "entities": ents, "message": message.split(" / ")[0]}
         return Turn(message=message, intent=it, entities=ents, status="clarify",
                     clarifying_question=clarifying_question(ents, it.intent, again))
+
+
+MULTI_SPLIT = re.compile(r"\s*,?\s*\b(?:and|also|plus)\s+(?=(?:who|what|which|how|where|when)\b)|(?<=\?)\s+(?=\S)",
+                         re.I)
+
+
+def split_question(message: str) -> list[tuple[str, str]] | None:
+    """-> [(part, intent), (part, intent)] when one message asks two questions (two graph types, or one type
+    asked about two different things, e.g. the winner and the fastest lap), else None. Both parts must be recognised by the rule classifier on their own (score >= its minimum), so a single
+    question that merely contains "and" ("wins and podiums", "Norris and Ricciardo") is never split."""
+    parts = [p.strip(" ,?") for p in MULTI_SPLIT.split(message) if p and p.strip(" ,?")]
+    if len(parts) != 2:
+        return None
+    rc, out = RuleClassifier(), []
+    for part in parts:
+        s = rc.scores(part)
+        best = max(s, key=s.get)
+        if s[best] < RuleClassifier.MIN_SCORE or best not in GRAPH_INTENTS:
+            return None
+        out.append((part, best))
+    if out[0][1] == out[1][1]:                  # same type: split only if each part asks a different thing
+        metrics = [detect_metric(p, i) for p, i in out]
+        if None in metrics or metrics[0] == metrics[1]:
+            return None
+    return out
 
 
 def clarifying_question(ents: Entities, intent: str, again: bool = False) -> str:

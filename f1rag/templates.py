@@ -132,7 +132,10 @@ def _g_season_drivers(rows):
         se = g.node("Season", r["Season"], r["Season"])
         races = g.node("Race", f"season-{r['Season']}", f"{r['Season']} races")
         g.edge(races, "IN_SEASON", se)
-        res = g.node("Result", f"agg-{r['_driverId']}", f"{r['Points']} pts")
+        # label with the column the leaderboard is ranked by: the first stat column in RETURN order
+        units = {"Points": "pts", "Podiums": "podiums", "Wins": "wins"}
+        stat = next((f"{r[k]} {units[k]}" for k in r if k in units), "results")
+        res = g.node("Result", f"agg-{r['_driverId']}", stat)
         g.edge(res, "FOR_RACE", races)
         g.edge(res, "BY_DRIVER", g.node("Driver", r["_driverId"], r["Driver"]))
     return g.out()
@@ -229,6 +232,17 @@ RETURN {DNAME} AS Driver, c.circuit_name AS Circuit, Starts, Points, Wins, Podiu
      "Starts exclude non-qualifiers and withdrawals; Avg_Finish is the mean finishing order.",
     graph=lambda rows: _g_driver_circuit(rows),
     key_cols=["Starts", "Points", "Wins", "Podiums", "Avg_Finish"]))
+
+_t(Template("driver_stats.fastest_laps", f"""
+MATCH (d:Driver {{driverId: $driver}})<-[:BY_DRIVER]-(r:Result)-[:FOR_RACE]->(ra:Race)-[:AT_CIRCUIT]->(c:Circuit)
+WHERE ($circuit IS NULL OR c.circuitId = $circuit) AND {TIME.format(y='ra.year')} AND {BEFORE}
+  AND r.rank > 0                                              // rank 0 = no lap set
+WITH d, sum(CASE WHEN r.rank = 1 THEN 1 ELSE 0 END) AS Fastest_Laps, count(r) AS Races_With_Lap_Data,
+     min(ra.year) AS First_Season, max(ra.year) AS Last_Season
+RETURN {DNAME} AS Driver, Fastest_Laps, Races_With_Lap_Data, First_Season, Last_Season
+""", "Fastest laps = races where this driver set the fastest race lap (Fastest_Lap_Rank 1). Fastest-lap data "
+     "exists only from 2004, so earlier fastest laps are not counted. Grand Prix only (sprints excluded).",
+    key_cols=["Fastest_Laps"]))
 
 
 def _g_driver_circuit(rows):
@@ -351,6 +365,33 @@ RETURN {RACE_NAME} AS Race, Starters, Classified_Finishers, Starters - Classifie
 """, "Starters exclude non-qualifiers and withdrawals. A finisher has status 'Finished' or '+N Laps'; "
      "every other status (accident, engine, disqualified, ...) counts as did not finish.",
     key_cols=["Did_Not_Finish", "Starters"]))
+
+# fastest lap: stored on each Result node (rank / fastestLap / fastestLapTime / fastestLapSpeed), data from 2004
+FASTEST_SCOPE = ("Fastest-lap data exists from 2004 (earlier races have none). Fastest_Lap_Rank 1 = the fastest "
+                 "race lap of the Grand Prix; Lap = the lap it was set on; Avg_Speed_kmh = average speed over "
+                 "that lap. Race laps only (not qualifying, not the all-time circuit lap record).")
+_t(Template("race_result.fastest_lap", f"""
+MATCH (ra:Race {{raceId: $race}})<-[:FOR_RACE]-(r:Result)-[:BY_DRIVER]->(d:Driver)
+WHERE r.rank > 0 AND r.fastestLapTime IS NOT NULL      // rank 0 = no lap set
+MATCH (r)-[:FOR_CONSTRUCTOR]->(c:Constructor)
+RETURN {RACE_NAME} AS Race, r.rank AS Fastest_Lap_Rank, {DNAME} AS Driver, c.constructor_name AS Constructor,
+       r.fastestLapTime AS Lap_Time, r.fastestLap AS Lap, r.fastestLapSpeed AS Avg_Speed_kmh,
+       r.positionOrder AS Finish,
+       r.resultId AS _resultId, ra.raceId AS _raceId, d.driverId AS _driverId, c.constructorId AS _constructorId
+ORDER BY r.rank LIMIT 3
+""", FASTEST_SCOPE + " Top 3 fastest laps of this race.",
+    graph=_g_results, key_cols=["Driver", "Lap_Time"]))
+_t(Template("race_result.driver_fastest_lap", f"""
+MATCH (ra:Race {{raceId: $race}})<-[:FOR_RACE]-(r:Result)-[:BY_DRIVER]->(d:Driver {{driverId: $driver}})
+WHERE r.rank > 0 AND r.fastestLapTime IS NOT NULL      // rank 0 = no lap set
+MATCH (r)-[:FOR_CONSTRUCTOR]->(c:Constructor)
+RETURN {RACE_NAME} AS Race, {DNAME} AS Driver, c.constructor_name AS Constructor, r.fastestLapTime AS Lap_Time,
+       r.fastestLap AS Lap, r.fastestLapSpeed AS Avg_Speed_kmh, r.rank AS Fastest_Lap_Rank,
+       r.positionOrder AS Finish,
+       r.resultId AS _resultId, ra.raceId AS _raceId, d.driverId AS _driverId, c.constructorId AS _constructorId
+LIMIT 1
+""", FASTEST_SCOPE + " This driver's own fastest lap in this race and how it ranked among all drivers.",
+    graph=_g_results, key_cols=["Lap_Time", "Fastest_Lap_Rank"]))
 
 # ---------------- circuit_facts (Race->Circuit; Result->Race->Circuit)
 _t(Template("circuit.info", f"""
@@ -533,6 +574,8 @@ def choose(intent: str, v: dict) -> list[str]:
     """Ordered template ids to try for this intent and entity set (fallbacks when the first is empty)."""
     m = v.get("metric")
     if intent == "driver_stats":
+        if m == "fastest_laps":
+            return ["driver_stats.fastest_laps"]          # career / season / at a circuit (optional filters)
         if m == "by_season" and not v.get("circuit"):
             return ["driver_stats.by_season"]
         return ["driver_stats.at_circuit"] if v.get("circuit") else ["driver_stats.summary"]
@@ -542,6 +585,8 @@ def choose(intent: str, v: dict) -> list[str]:
     if intent == "constructor_performance":
         return ["constructor.drivers"] if m == "drivers" else ["constructor.summary"]
     if intent == "race_result":
+        if m == "fastest_lap":
+            return ["race_result.driver_fastest_lap"] if v.get("driver") else ["race_result.fastest_lap"]
         if v.get("driver") and m not in ("winner", "podium", "retirements"):
             return ["race_result.driver_finish"]
         return {"podium": ["race_result.podium"], "retirements": ["race_result.retirements"]}.get(

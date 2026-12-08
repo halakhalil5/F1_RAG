@@ -1,0 +1,207 @@
+case,driver,race,probability,label,actual_finish,model,api_error,explanation,top_k_recall,precision,named,top,causal_language,faithfulness,latency_s,tokens_in,tokens_out
+Predict Verstappen at the 2023 Bahrain Grand Prix,Max Verstappen,2023 Bahrain Grand Prix,0.6353,podium,1,groq:allam-2-7b,False,"In the 2023 Bahrain Grand Prix, our model predicts that Max Verstappen has a 63.5% chance of finishing on the podium, which means he has a good chance of placing 3rd or higher in the race.
+
+The model gave weight to Max Verstappen's strong performance at the Bahrain International Circuit in past races, as shown in the graph facts. In the last 5 races, Max has finished on the podium 3 times (80%). This indicates that Max has a high probability of performing well at this track.
+
+The model also considered Red Bull's recent success, as shown in the constructor facts. In the last 5 races, Red Bull has secured podiums in 4 races (80%). This suggests that the team's performance is a key factor in our prediction.
+
+Max's starting position from qualifying (Q1) is crucial, as it increased the probability of a top-3 finish. Starting from pole position (1) would have increased the probability to 70.4%, while starting from 10th position (10) would have decreased it to 30.4%.
+
+The model took into account the reliability of both Max and the team, as shown in the constructor facts. In the last 5 races, Max has finished without any issues (100% reliability). Red Bull has also shown high reliability, finishing 4 races without any issues (80%).
+
+Max's performance in the last 5 races contributed positively to the model's prediction. In these races, Max secured podiums in 3 races (80%).
+
+The actual finish of the race is Max Verstappen finishing 1st, which is higher than our prediction of a podium finish (3rd place). This means Max's performance exceeded our model's expectations, and the team's performance also exceeded expectations. 
+
+In summary, our model predicted a 63.5% chance of Max Verstappen finishing on the podium in the 2023 Bahrain Grand Prix. Max's strong performance at the circuit, his team's reliability, and his own reliability all contributed positively to the model's prediction. Max's performance in the last 5 races also played a role in the prediction. However, Max's actual finish was 1st place, which is better than our prediction of a podium finish (3rd place). This means Max's performance exceeded our model's expectations, and the team's performance also exceeded expectations.",0.6666666666666666,0.5,"['drv_podium_last5', 'grid', 'q1_gap_pct', 'team_mech_dnf_rate_last5']","['grid', 'quali_position', 'drv_podium_last5']",False,0.0,2.883,1128,548
+Predict Verstappen at the 2023 Bahrain Grand Prix,Max Verstappen,2023 Bahrain Grand Prix,0.6353,podium,1,groq:openai/gpt-oss-20b,False,"The model predicted that Max Verstappen would finish on the podium at the 2023 Bahrain Grand Prix with a 63.5 % chance, well above the 40.2 % decision threshold.  
+It gave weight to several factors that pushed the probability up: starting from pole (+15.8 pp), qualifying in first place (+14.0 pp), a high recent podium rate of 0.8 (+8.3 pp), and a strong team podium rate of 0.7 (+5.9 pp).  
+Factors that pulled the probability down were a zero share of the leader’s points (–2.0 pp), a championship position of 20th before the race (–1.5 pp), and the team’s 10th place in the standings (–1.0 pp).  
+The model’s overall assessment was supported by past performance data: Verstappen has 2 podiums in 9 Bahrain starts, and Red Bull has a 0.886 reliability rate from 44 entries.  
+In reality, Verstappen finished first, confirming the model’s prediction.",0.6666666666666666,0.7142857142857143,"['drv_champ_rank_before', 'drv_podium_last5', 'drv_points_share_before', 'era_index', 'grid', 'team_mech_dnf_rate_last5', 'team_podium_rate_last5']","['grid', 'quali_position', 'drv_podium_last5']",False,1.0,0.502,1041,247
+Predict Verstappen at the 2023 Bahrain Grand Prix,Max Verstappen,2023 Bahrain Grand Prix,0.6353,podium,1,groq:qwen/qwen3.8-27b,False,"Hello! I'm Box Box, and I'm here to break down why our model predicted Max Verstappen would finish on the podium for the 2023 Bahrain Grand Prix. The model assigned a 63.5% probability to a podium finish, which is well above our 40.2% decision threshold, so we confidently predicted he would land in the top three. This prediction was significantly higher than the model's average baseline of 13.5%, indicating a strong signal for a good result.
+
+The main factors that pushed the probability up were Max's starting grid position of 1, which added about 15.8 points, and his qualifying position of 1, which added another 14.0 points. The model also gave weight to his recent form, noting a driver podium rate of 0.8 over the last five races (+8.3 points) and a team podium rate of 0.7 (+5.9 points). On the other hand, a few factors slightly lowered the probability, such as his championship position being 20th (-1.5 points) and his share of the leader's points being 0 (-2.0 points).
+
+As supporting context from previous races at this circuit, Max had an average finish of 11.89 over nine starts, while Red Bull showed strong reliability with an 88.6% classification rate in their 2022 season. In the end, Max Verstappen actually finished in 1st place.",1.0,0.75,"['drv_champ_rank_before', 'drv_podium_last5', 'drv_points_share_before', 'era_index', 'grid', 'quali_position', 'team_mech_dnf_rate_last5', 'team_podium_rate_last5']","['grid', 'quali_position', 'drv_podium_last5']",False,1.0,2.973,1033,314
+Predict Verstappen at the 2023 Bahrain Grand Prix,Max Verstappen,2023 Bahrain Grand Prix,0.6353,podium,1,groq:openai/gpt-oss-120b,False,"The model thought Max Verstappen had a **63.5 %** chance of finishing on the podium at the 2023 Bahrain Grand Prix – well above the 40.2 % decision threshold, so it predicted a podium.  
+
+**What pushed the odds up:**  
+- Starting from pole (grid 1) added about **+15.8 pp**.  
+- Qualifying on pole (position 1) added about **+14.0 pp**.  
+- His recent podium rate (8 podiums in the last 5 races, i.e. 0.8) added about **+8.3 pp**.  
+- Red Bull’s recent podium rate (7 podiums in the last 5 races, i.e. 0.7) added about **+5.9 pp**.  
+
+**What pulled the odds down:**  
+- Having 0 % of the leader’s points contributed about **–2.0 pp**.  
+- Being 20th in the drivers’ championship before the race took about **–1.5 pp**.  
+- The team being 10th in the constructors’ championship before the race took about **–1.0 pp**.  
+- No teammate comparison was available, which contributed **–0.0 pp**.  
+
+The model’s weighting reflects that a front‑row start and strong recent form are strong signals for a podium, while a low championship standing and a points gap to the leader slightly dampen the prediction.  
+
+In reality, Max turned that high predicted chance into a win, finishing **1st**.",0.6666666666666666,0.75,"['drv_champ_rank_before', 'drv_podium_last5', 'grid', 'teammate_gap_last5']","['grid', 'quali_position', 'drv_podium_last5']",False,0.0,1.25,1041,353
+Predict Piastri at the 2024 Italian Grand Prix,Oscar Piastri,2024 Italian Grand Prix,0.6068,podium,2,groq:allam-2-7b,False,"In the 2024 Italian Grand Prix, our prediction model believes Oscar Piastri has a 60.7% chance of finishing on the podium. This is based on his strong performance at Monza in previous races, with 2 wins, 22 podiums, and a reliability rate of 94.6%.
+
+The model gave weight to Oscar Piastri's strong performance in the past, specifically his win at Monza and 22 podiums. These factors pushed the probability UP to a 60.7% chance of finishing on the podium.
+
+The model considered the McLaren team's strong performance in the last season, with 3 wins and 22 podiums, which also pushed the probability UP.
+
+The model didn't give much importance to the fact that this is the Italian Grand Prix, as it didn't have a significant impact on Oscar Piastri's podium probability.
+
+The model didn't consider the fact that Oscar Piastri has 37 races under his belt, as it didn't have a notable influence on the prediction.
+
+Oscar Piastri finished 2nd in the race, which is a bit lower than our prediction of 1st place.",0.0,0.0,['team_mech_dnf_rate_last5'],"['grid', 'quali_position', 'q1_gap_pct']",False,1.0,0.407,1274,274
+Predict Piastri at the 2024 Italian Grand Prix,Oscar Piastri,2024 Italian Grand Prix,0.6068,podium,2,groq:openai/gpt-oss-20b,False,"The model predicted that Oscar Piastri would finish on the podium at the 2024 Italian Grand Prix with a 60.7 % chance, well above the 40.2 % decision threshold. It gave weight to several factors that pushed the probability up: starting grid position 2 (+13.6 pp), qualifying position 2 (+11.7 pp), a small gap to the fastest Q1 time (+5.8 pp), and a strong recent podium rate of 0.6 in his last five races (+4.4 pp). Factors that pulled the probability down were a relatively long career of 37 starts (‑1.0 pp) and a few other neutral‑looking terms that had essentially no effect (‑0.0 pp each). The model’s overall assessment was that Piastri’s strong grid and qualifying positions, combined with his recent podium form, outweighed the modest negative impact of his experience level. In the end, Piastri finished second, confirming the model’s podium prediction.",1.0,0.8333333333333334,"['drv_podium_last5', 'drv_starts_before', 'era_index', 'grid', 'q1_gap_pct', 'quali_position']","['grid', 'quali_position', 'q1_gap_pct']",False,1.0,0.64,1160,232
+Predict Piastri at the 2024 Italian Grand Prix,Oscar Piastri,2024 Italian Grand Prix,0.6068,podium,2,groq:qwen/qwen3.8-27b,False,"Hello, I'm Box Box, and I'm here to break down why our model predicted Oscar Piastri would finish on the podium at the 2024 Italian Grand Prix. The model assigned a 60.7% probability to a top-three finish, which is significantly higher than the average baseline of 13.5% for any given driver. This strong prediction was primarily driven by his excellent qualifying performance, as the model gave significant weight to his second-place grid start and his close gap to the fastest Q1 time. These factors contributed roughly +13.6 and +5.8 percentage points respectively, while his recent form, with a 60% podium rate in the last five races, added another +4.4 points. On the other hand, the model slightly penalized the prediction by about -1.0 point due to his total career starts, though this had a minimal impact on the final score. It is worth noting that before this race, his only previous start at Monza in 2023 resulted in a 12th-place finish, but the model focused more on his current season's strong consistency. In the end, Oscar finished in 2nd place, confirming the model's high confidence in his performance.",0.6666666666666666,0.8,"['drv_podium_last5', 'drv_starts_before', 'era_index', 'grid', 'q1_gap_pct']","['grid', 'quali_position', 'q1_gap_pct']",True,1.0,0.754,1164,259
+Predict Piastri at the 2024 Italian Grand Prix,Oscar Piastri,2024 Italian Grand Prix,0.6068,podium,2,groq:openai/gpt-oss-120b,False,"Oscar Piastri’s model‑predicted chance of finishing on the podium at the 2024 Italian Grand Prix was 60.7 %, well above the 40.2 % decision threshold, so the model classified him as a podium contender. The baseline chance for any driver was only 13.5 %, so the model saw a strong signal in Piastri’s recent form and his starting position.  
+
+**Features that pushed the probability up**  
+- Starting from grid slot 2 added about **+13.6 pp**.  
+- Qualifying in 2nd place added about **+11.7 pp**.  
+- Being only 0.206 % off the fastest Q1 time added about **+5.8 pp**.  
+- A high podium rate in his last five races (0.6) added about **+4.4 pp**.  
+
+**Features that pulled the probability down**  
+- Having 37 career starts before this race subtracted roughly **‑1.0 pp**.  
+- The other listed factors (season opener, average finish gap to teammate, no standing yet) each contributed essentially **‑0.0 pp**.  
+
+The model therefore gave the biggest weight to his excellent grid and qualifying positions, plus his recent podium‑finishing form, while his career‑start count gave a tiny negative nudge. Historically Piastri has only one start at Monza (finished 12th), but his overall season stats (average finish 5.07, one win and four podiums) helped the model’s confidence.  
+
+In reality, Piastri finished **2nd**, confirming the model’s podium prediction.",1.0,0.7777777777777778,"['drv_champ_rank_before', 'drv_podium_last5', 'drv_starts_before', 'era_index', 'grid', 'is_season_opener', 'q1_gap_pct', 'quali_position', 'teammate_gap_last5']","['grid', 'quali_position', 'q1_gap_pct']",False,1.0,1.223,1160,367
+Predict Norris at the 2024 Miami Grand Prix,Lando Norris,2024 Miami Grand Prix,0.3067,no podium,1,groq:allam-2-7b,False,"In the 2024 Miami Grand Prix, our prediction model suggests that Lando Norris has a 30.7% chance of finishing on the podium. This means there's a 1 in 3 chance that Lando Noris will reach the podium in the race.
+
+The model gave weight to Lando Norris's past performance at the Miami International Autodrome, as shown in the graph facts. Lando Norris has a 20% chance of finishing on the podium at this circuit, based on his performance in the previous races.
+
+The model also considered Lando Norris's overall performance in the 2023 season, where he had 11 classified finishes and a 20% chance of finishing on the podium.
+
+The model didn't give much importance to Lando Norris's wins, podiums, or reliability, as these features didn't contribute significantly to the prediction.
+
+The model didn't find Lando Norris's starting position (5th) to be a strong influencer, as it only contributed -0.2 pp to the prediction.
+
+The model didn't find Lando Norris's team's performance (McLaren) to be a strong influencer, as it only contributed -0.1 pp to the prediction.
+
+In the 2024 race, Lando Norris achieved a 1st place finish, which is better than our prediction of a podium finish. This means Lando Norris exceeded our expectations, and the model's prediction was off by about 10 percentage points.",0.0,0.6666666666666666,"['era_index', 'grid', 'team_mech_dnf_rate_last5']","['drv_podium_last5', 'q1_gap_pct', 'drv_champ_rank_before']",False,0.0,0.465,1257,352
+Predict Norris at the 2024 Miami Grand Prix,Lando Norris,2024 Miami Grand Prix,0.3067,no podium,1,groq:openai/gpt-oss-20b,False,"The model predicted that Lando Norris had a 30.7 % chance of finishing on the podium in the 2024 Miami Grand Prix, which is below the 40.2 % decision threshold, so it classified him as “no podium.”  
+The prediction was pulled up by the model giving weight to his recent podium rate (about +4.6 pp), his close gap to the fastest Q1 time (about +4.1 pp), his championship position before the race (about +3.6 pp), and his qualifying position (about +2.9 pp).  
+It was pulled down by the model counting in favour of his starting grid position (–0.8 pp), the regulation era (–0.3 pp), the fact that qualifying session data exists (–0.2 pp), and the season‑opener flag (–0.1 pp).  
+The model’s overall view is that a higher starting grid or qualifying position, a larger gap to the fastest Q1 time, and a higher championship position tend to lower podium chances, while a higher recent podium rate and a better championship position tend to raise them.  
+From past races, Norris has started 5 times at Miami with an average finish of 18th, and in the 2024 season he has 5 starts with an average finish of 4.8th, showing he has not yet finished on the podium at this circuit.  
+Despite the model’s prediction, Norris actually finished 1st in the race.",1.0,1.0,"['drv_champ_rank_before', 'drv_podium_last5', 'era_index', 'grid', 'q1_gap_pct', 'quali_position']","['drv_podium_last5', 'q1_gap_pct', 'drv_champ_rank_before']",False,1.0,0.735,1145,333
+Predict Norris at the 2024 Miami Grand Prix,Lando Norris,2024 Miami Grand Prix,0.3067,no podium,1,groq:qwen/qwen3.8-27b,False,"Hello, I'm Box Box, and I'm here to break down why our model predicted Lando Norris would not make the podium at the 2024 Miami Grand Prix. The model assigned a 30.7% probability of a podium finish, which fell below our 40.2% decision threshold, resulting in a ""no podium"" prediction. This was actually higher than the model's average baseline of 13.5%, suggesting the team was in a decent spot, but not quite enough to cross the line.
+
+Several factors counted in favour of a podium, with the model giving significant weight to Lando's recent form, specifically his 0.4 podium rate over the last five races, which added about 4.6 percentage points. His strong qualifying performance also helped, as being only 0.255% off the fastest Q1 time contributed roughly 4.1 points, while his 5th place championship standing added another 3.6 points. However, these positives were slightly offset by his 5th starting grid position, which the model viewed as a minor negative factor of about 0.8 points.
+
+It is worth noting that historically, Lando had a difficult record at this specific circuit, with an average finish of 18th in his previous two starts there. Despite the model's cautious prediction, Lando Norris actually finished in 1st place.",1.0,1.0,"['drv_champ_rank_before', 'drv_podium_last5', 'era_index', 'grid', 'q1_gap_pct']","['drv_podium_last5', 'q1_gap_pct', 'drv_champ_rank_before']",False,1.0,0.852,1146,291
+Predict Norris at the 2024 Miami Grand Prix,Lando Norris,2024 Miami Grand Prix,0.3067,no podium,1,groq:openai/gpt-oss-120b,False,"Lando Norris was given a **30.7 % chance** of finishing on the podium for the 2024 Miami Grand Prix, which is below the model’s decision threshold of 40.2 %, so the model predicted “no podium”. The baseline chance for any driver in the season is only 13.5 %, so Norris was still seen as more likely than average to make the top three.
+
+**What pushed the probability up** (the model counted these in his favour):  
+- His recent podium rate (4 % of his last 5 races) added about **+4.6 pp**.  
+- The tiny gap to the fastest Q1 time (0.255 % slower) added about **+4.1 pp**.  
+- Being 5th in the drivers’ championship before the race added about **+3.6 pp**.  
+- Qualifying 5th added about **+2.9 pp**.
+
+**What pushed the probability down** (the model counted these against him):  
+- Starting from the 5th grid slot subtracted roughly **‑0.8 pp**.  
+- The current regulation era (era 8) subtracted about **‑0.3 pp**.  
+- The fact that qualifying session data exists subtracted about **‑0.2 pp**.  
+- Being a non‑season‑opener subtracted about **‑0.1 pp**.
+
+Historically Norris has not performed strongly at Miami (average finish 18th over two starts), but his overall season form (average finish ≈ 5th, two podiums already) helped lift the model’s estimate.  
+
+In reality, Norris **won the race**, finishing 1st, beating the model’s podium prediction.",0.6666666666666666,1.0,"['drv_podium_last5', 'era_index', 'grid', 'q1_gap_pct']","['drv_podium_last5', 'q1_gap_pct', 'drv_champ_rank_before']",False,1.0,1.16,1145,389
+Predict Albon at the 2023 British Grand Prix,Alexander Albon,2023 British Grand Prix,0.0529,no podium,8,groq:allam-2-7b,False,"In the 2023 British Grand Prix, our prediction model suggests that Alexander Albon has a 5.3% chance of finishing on the podium. This means there's a small chance of Alexander Albon finishing 3rd or higher in the race.
+
+The model gave weight to Alexander Albon's performance at Silverstone in 2022 (13.5 points) and Silverstone in 2023 (4 points) as these races provided some positive information for the prediction.
+
+The model considered the fact that Alexander Albon has participated in 9 races (9 points) and has a reliability rate of 77.4% (48 points).
+
+The model didn't find a strong influence from the team's performance, as they have a 2022 season finish of 20 points and a 2023 season finish of 2 points.
+
+The model didn't find a significant impact from the constructor's performance, as they have a 2022 season finish of 20 points and a 2023 season finish of 2 points.
+
+Alexander Albon's actual finish in the 2023 British Grand Prix was 8th place.",0.0,0.0,['team_mech_dnf_rate_last5'],"['q1_gap_pct', 'grid', 'quali_position']",False,0.0,0.395,1270,272
+Predict Albon at the 2023 British Grand Prix,Alexander Albon,2023 British Grand Prix,0.0529,no podium,8,groq:openai/gpt-oss-20b,False,"The model predicted that Alexander Albon had only a 5.3 % chance of finishing on the podium at the 2023 British Grand Prix, well below the 40.2 % decision threshold, so it classified him as “no podium.”  
+The prediction was nudged up by the model giving weight to a small gap to the fastest Q1 time (+3.2 pp), a favourable average finish gap to his teammate over the last five races (+0.4 pp), a large number of career starts (+0.2 pp), and no grid‑penalty losses (+0.0 pp).  
+Conversely, the model counted against him by noting his starting grid slot of 8 (‑2.1 pp), his qualifying position of 8 (‑2.0 pp), and the fact that both his team and he had no podiums in the last five races (‑1.7 pp each).  
+These contributions show the model’s reliance on recent performance and starting position rather than any single cause.  
+Albon finished 8th in the race, matching the model’s expectation of a non‑podium result.",1.0,0.875,"['drv_podium_last5', 'drv_starts_before', 'era_index', 'grid', 'grid_penalty', 'q1_gap_pct', 'quali_position', 'teammate_gap_last5']","['q1_gap_pct', 'grid', 'quali_position']",True,1.0,0.63,1163,257
+Predict Albon at the 2023 British Grand Prix,Alexander Albon,2023 British Grand Prix,0.0529,no podium,8,groq:qwen/qwen3.8-27b,False,"Hello, I'm Box Box, and here is a look at our model's prediction for Alexander Albon at the 2023 British Grand Prix. The system assigned a 5.3% probability of a podium finish, which is well below our 40.2% decision threshold, leading to a ""no podium"" classification. This prediction was significantly lower than the model's average baseline of 13.5%, indicating a cautious outlook for this specific race.
+
+The model gave weight to a few positive factors, primarily the gap to the fastest Q1 time, which added about +3.2 percentage points to the probability. Additionally, his average finish gap to his team-mate over the last five races contributed a small +0.4 points, while his career experience added +0.2 points.
+
+On the other hand, several factors counted against him, with his starting grid position of 8th slot pushing the probability down by roughly -2.1 points. His qualifying position of 8th place also subtracted about -2.0 points, and the lack of recent podiums for both the driver and the team in the last five races each reduced the score by -1.7 points.
+
+As supporting context, historical data shows Albon has never secured a podium at Silverstone, with an average finish of 11.25 in his previous four starts there. In the end, he finished in 8th place.",1.0,0.8571428571428571,"['drv_podium_last5', 'drv_starts_before', 'era_index', 'grid', 'q1_gap_pct', 'quali_position', 'teammate_gap_last5']","['q1_gap_pct', 'grid', 'quali_position']",False,1.0,0.91,1164,299
+Predict Albon at the 2023 British Grand Prix,Alexander Albon,2023 British Grand Prix,0.0529,no podium,8,groq:openai/gpt-oss-120b,False,"**What the model said**  
+The model thought Alexander Albon had only a 5.3 % chance of finishing on the podium at the 2023 British Grand Prix – well below the 40.2 % decision threshold, so it predicted “no podium”. This is lower than the model’s baseline average of 13.5 %, meaning the specific circumstances of this race made a podium look even less likely.
+
+**What pushed the odds up**  
+- Being only 0.62 % off the fastest Q1 time added about **+3.2 percentage points**.  
+- Finishing on average 6.2 places behind his teammate in the last five races added about **+0.4 pp**.  
+- Having 68 career starts before this race added about **+0.2 pp**.  
+
+**What pulled the odds down**  
+- Starting from 8th on the grid subtracted roughly **‑2.1 pp**.  
+- Qualifying 8th also took away about **‑2.0 pp**.  
+- The team’s podium rate in the last five races (0) reduced the chance by about **‑1.7 pp**.  
+- Albon’s own podium rate in the last five races (0) cut another **‑1.7 pp**.  
+
+**Why the model feels this way**  
+The model gave weight to the relatively high grid and qualifying positions (higher numbers lower the chance) and the recent lack of podiums for both driver and team, while a small gap to the fastest Q1 time and a long career gave it a tiny boost.
+
+**Real‑world result**  
+Albon actually finished 8th, which matches the model’s “no podium” prediction.",1.0,0.8571428571428571,"['drv_podium_last5', 'drv_starts_before', 'era_index', 'grid', 'q1_gap_pct', 'quali_position', 'teammate_gap_last5']","['q1_gap_pct', 'grid', 'quali_position']",False,0.0,1.147,1163,385
+Predict Sargeant at the 2024 Bahrain Grand Prix,Logan Sargeant,2024 Bahrain Grand Prix,0.014,no podium,20,groq:allam-2-7b,False,"In the 2024 Bahrain Grand Prix, our model predicts that Logan Sargeant has a 1.4% chance of finishing on the podium, which means a top-3 result. This is based on the team's track record at this circuit, with 26 points scored out of 44 entries, a reliability rate of 75%, and 2 wins and 0 podiums in the last 5 races.
+
+The model gave weight to the fact that this is Logan Sargeant's first season with the team, and he has only participated in 2 races so far this season. The model also considered that Logan Sargeant has a 0% chance of finishing on the podium in his last race, which is not very promising.
+
+The model counted in favor of the fact that Logan Sargeant has a 100% reliability rate in the last 5 races, meaning he has finished every race he started.
+
+The model also took into account that the team has scored 2 wins and 0 podiums in the last 5 races.
+
+The model considered the team's performance at the Bahrain International Circuit, where they have a 26-point performance from 44 entries, indicating a decent track record.
+
+In summary, the model considered the driver's inexperience, the driver's poor performance in the last race, and the team's recent winless streak. However, the model also noted the team's strong performance at the Bahrain International Circuit and the driver's 100% reliability rate in the last 5 races.
+
+The actual finish for Logan Sargeant in the 2024 Bahrain Grand Prix was 20th place.",0.3333333333333333,0.6666666666666666,"['drv_podium_last5', 'drv_starts_before', 'team_mech_dnf_rate_last5']","['grid', 'quali_position', 'drv_podium_last5']",False,0.0,0.464,1104,378
+Predict Sargeant at the 2024 Bahrain Grand Prix,Logan Sargeant,2024 Bahrain Grand Prix,0.014,no podium,20,groq:openai/gpt-oss-20b,False,"The model predicted that Logan Sargeant had only a 1.4 % chance of finishing on the podium at the 2024 Bahrain Grand Prix, well below the 40.2 % threshold needed to be classified as a podium‑likely driver.  
+The prediction was pulled down mainly by his starting grid position (18th) and qualifying position (18th), each reducing the probability by about 3 percentage points.  The model also counted his lack of recent podiums and his team’s low recent podium rate, each subtracting roughly 1.2–1.3 percentage points.  
+On the upside, the model gave a small boost for the fact that this was the season opener (+0.2 pp) and that he had no standing yet this season (+0.1 pp).  
+These adjustments together left the final probability at 1.4 %.  
+In reality, Sargeant finished 20th, far from the podium.",1.0,0.8,"['drv_champ_rank_before', 'drv_podium_last5', 'grid', 'is_season_opener', 'quali_position']","['grid', 'quali_position', 'drv_podium_last5']",False,1.0,0.58,1030,216
+Predict Sargeant at the 2024 Bahrain Grand Prix,Logan Sargeant,2024 Bahrain Grand Prix,0.014,no podium,20,groq:qwen/qwen3.8-27b,False,"Hello, I'm Box Box, and I'm here to break down why our model predicted a very low chance of a podium for Logan Sargeant at the 2024 Bahrain Grand Prix. The model assigned a probability of just 1.4%, which is well below our 40.2% threshold for predicting a podium, so it classified this as a ""no podium"" scenario. This prediction was significantly lower than the model's average baseline of 13.5%, indicating that specific factors strongly weighed against a top-three finish.
+
+The main reasons the probability was pushed down were the starting grid position of 18th and the qualifying position of 18th, which contributed roughly -3.3 and -3.0 percentage points respectively. Additionally, the model gave weight to the driver's and team's recent form, noting a 0 podium rate in the last five races for both, which subtracted about 1.3 and 1.2 percentage points. On the positive side, the fact that this was the season opener and the driver had no standing yet added a tiny boost of +0.2 and +0.1 percentage points, but these were far outweighed by the negative factors.
+
+Looking at historical context, Sargeant's only previous start at this circuit in 2023 resulted in a 12th place finish with no points, and Williams had a reliability rate of 0.75 in their previous 22 races. Ultimately, the car finished 20th in the race.",1.0,0.7142857142857143,"['drv_champ_rank_before', 'drv_podium_last5', 'era_index', 'grid', 'is_season_opener', 'quali_position', 'team_mech_dnf_rate_last5']","['grid', 'quali_position', 'drv_podium_last5']",True,1.0,0.98,1015,320
+Predict Sargeant at the 2024 Bahrain Grand Prix,Logan Sargeant,2024 Bahrain Grand Prix,0.014,no podium,20,groq:openai/gpt-oss-120b,False,"Logan Sargeant’s chance of finishing on the podium at the 2024 Bahrain Grand Prix was estimated by our model at only **1.4 %**, far below the 40.2 % decision threshold, so the model classified the result as “no podium”.  
+
+The model gave a tiny boost for the race being the season opener (**+0.2 pp**) and for there being no championship standing yet this year (**+0.1 pp**). It also counted a neutral contribution from the team’s recent mechanical‑DNF rate and from any grid‑place penalties.  
+
+The biggest pulls in the opposite direction came from his starting and qualifying positions: starting 18th on the grid lowered the score by about **‑3.3 pp** and qualifying 18th added another **‑3.0 pp**. His recent form also weighed down the odds – a low driver podium rate in the last five races contributed **‑1.3 pp**, and the team’s podium rate over the same period added **‑1.2 pp**.  
+
+Overall, the model relied heavily on the low grid and qualifying slots and the modest recent podium history, which together pushed the podium probability well below the baseline (the baseline average is 13.5 %).  
+
+In reality, Logan finished **20th** in the race.",1.0,0.75,"['drv_champ_rank_before', 'drv_podium_last5', 'era_index', 'grid', 'grid_penalty', 'is_season_opener', 'quali_position', 'team_mech_dnf_rate_last5']","['grid', 'quali_position', 'drv_podium_last5']",False,1.0,0.878,1030,294
+Predict Leclerc at the 2024 Monaco Grand Prix,Charles Leclerc,2024 Monaco Grand Prix,0.693,podium,1,groq:allam-2-7b,False,"In the 2024 Monaco Grand Prix, Charles Leclerc, driving for the Ferrari team, has a high chance of finishing on the podium. Our model predicts a 69.3% probability of Charles Leclerc securing a podium position.
+
+1. The model gave weight to Charles Leclerc's strong performance at the Monaco Grand Prix in the past, as he has a 4-race history of 4 wins, 16 podiums, and a reliability rate of 86.2%.
+2. The model considered Charles Leclerc's position at the start of the race (1st place) and his team's strong performance (2 wins, 16 podiums) as positive factors.
+3. The model took into account Charles Leclerc's performance in the 2023 season, where he had 2 wins and 16 podiums, as well as his strong start in the 2024 race (1st place)
+4. The model considered the team's performance in the 2023 season, with 2 wins and 16 podiums, as well as Charles Leclerc's strong start in the 2024 race (1st place)
+5. Supporting context: In the 2023 season, Charles Leclerc had a 4-race history of 4 wins, 16 podiums, and a reliability rate of 86.2%.
+6. Charles Leclerc secured the 1st place finish in the 2024 Monaco Grand Prix, which is why the model is confident in his podium prediction.
+
+In the 2024 Monaco Grand Prix, Charles Leclerc secured a 1st place finish, which is why the model is confident in his podium prediction. The model took into account his strong performance in the 2023 season, where he had 4 wins, 16 podiums, and a reliability rate of 86.2%. Additionally, the model considered the team's performance in the 2023 season, with 2 wins and 16 podiums. The model also took into account the team's performance in the 2023 season, with 2 wins and 16 podiums.",0.0,0.0,['team_mech_dnf_rate_last5'],"['grid', 'quali_position', 'drv_champ_rank_before']",True,1.0,0.58,1247,511
+Predict Leclerc at the 2024 Monaco Grand Prix,Charles Leclerc,2024 Monaco Grand Prix,0.693,podium,1,groq:openai/gpt-oss-20b,False,"The model predicted that Charles Leclerc would finish on the podium at the 2024 Monaco Grand Prix with a 69.3 % chance, well above the 40.2 % decision threshold. It gave strong weight to his pole‑position start (+15.1 pp) and his first‑place qualifying result (+13.0 pp), both of which are typical indicators of a strong race in Monaco. The model also counted in favour of his high championship standing before the race (+5.6 pp) and the small gap he had to the fastest Q1 time (+5.1 pp), all of which suggest a competitive car and driver. The only small negative contributions came from the average finish gap to his teammate over the last five races (–0.1 pp) and a couple of zero‑value season‑opener and “no standing yet” flags, which had essentially no effect. In the context of his past Monaco history, Leclerc has started five times at the circuit with an average finish of 13.6th, but in the current season he has already achieved four podiums in seven races, showing a recent upward trend. The race finished with Leclerc taking the win, confirming the model’s high podium probability.",0.6666666666666666,0.6666666666666666,"['drv_champ_rank_before', 'drv_podium_last5', 'era_index', 'q1_gap_pct', 'quali_position', 'teammate_gap_last5']","['grid', 'quali_position', 'drv_champ_rank_before']",False,1.0,0.474,1130,275
+Predict Leclerc at the 2024 Monaco Grand Prix,Charles Leclerc,2024 Monaco Grand Prix,0.693,podium,1,groq:qwen/qwen3.8-27b,False,"Hello! I’m Box Box, and I’m here to explain why our model predicted Charles Leclerc would finish on the podium at the 2024 Monaco Grand Prix. The model assigned a 69.3% probability to a podium finish, which is well above our 40.2% decision threshold and significantly higher than the 13.5% average baseline. This high confidence was primarily driven by his dominant performance in qualifying, where he secured pole position.
+
+The model gave significant weight to his starting grid position of 1, which added about +15.1 percentage points to the probability. His qualifying position of 1 also counted in favour, contributing roughly +13.0 points, while his status as the championship leader (position 2) added another +5.6 points. Additionally, his small gap to the fastest Q1 time of 0.128686% provided a further +5.1 points boost. On the downside, the model noted a very minor negative factor regarding his average finish gap to his team-mate, which subtracted only -0.1 points, while other factors like it not being the season opener had negligible impact.
+
+For context, before this race, Leclerc had a challenging history at Monaco with an average finish of 13.6 over five starts, but his recent 2024 form showed a much stronger average finish of 3.29. Ferrari’s reliability was also a supporting factor, with a classified rate of 0.862 across their entries. In the end, the prediction was spot on, as Charles Leclerc actually finished in 1st place.",0.6666666666666666,0.7142857142857143,"['era_index', 'grid', 'is_season_opener', 'q1_gap_pct', 'quali_position', 'team_mech_dnf_rate_last5', 'teammate_gap_last5']","['grid', 'quali_position', 'drv_champ_rank_before']",False,1.0,11.692,1139,348
+Predict Leclerc at the 2024 Monaco Grand Prix,Charles Leclerc,2024 Monaco Grand Prix,0.693,podium,1,groq:openai/gpt-oss-120b,False,"Charles Leclerc’s model‑predicted chance of finishing on the podium at Monaco was 69.3 %, well above the 40.2 % decision line, so the model classified him as a “podium” contender. The biggest lifts came from his pole‑position start (+15.1 pp) and his qualifying slot also being first (+13.0 pp). His standing in the championship (second) added about +5.6 pp, and the tiny 0.13 % gap to the fastest Q1 time contributed another +5.1 pp. The only small drags were the average finish gap to his teammate over the last five races (‑0.1 pp) and a couple of neutral factors that added essentially zero.  
+
+In short, the model gave strong weight to Leclerc’s front‑row grid and qualifying positions, his high championship rank and his very close Q1 time, while the teammate‑gap factor nudged the probability down just a hair.  
+
+Historically Leclerc has never stood on the Monaco podium before (average finish 13.6), but this season he’s already on the overall podium list with four podiums from seven starts. He went on to win the race, confirming the model’s optimistic prediction.",1.0,0.7142857142857143,"['drv_champ_rank_before', 'drv_podium_last5', 'era_index', 'grid', 'q1_gap_pct', 'quali_position', 'teammate_gap_last5']","['grid', 'quali_position', 'drv_champ_rank_before']",False,1.0,1.138,1130,278

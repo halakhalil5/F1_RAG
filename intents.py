@@ -15,11 +15,11 @@ INTENTS = {
     # ------------------------------------------------------------------ graph intents (8)
     "driver_stats": {
         "row": "Driver performance",
-        "description": "A driver's points, wins, podiums, starts or average finish, "
+        "description": "A driver's points, wins, podiums, starts, average finish or fastest laps (2004+), "
                        "optionally in one season, a year range, or at one circuit.",
         "required": ["driver"],
         "optional": ["season", "year_from", "year_to", "circuit"],
-        "metrics": ["points", "wins", "podiums", "starts", "avg_finish"],
+        "metrics": ["points", "wins", "podiums", "starts", "avg_finish", "fastest_laps"],
         "hops": "Result->Race (season) / Result->Race->Circuit (at a circuit)",
         "new_vs_m2": "partly (M2 Q1 and Q4 become two of its templates; podiums/starts/career are new)",
         "examples": [   # 4 DIFFERENT questions, not paraphrases
@@ -64,10 +64,10 @@ INTENTS = {
     "race_result": {
         "row": "Race and circuit facts",
         "description": "What happened in one Grand Prix: winner, podium, a driver's finish, "
-                       "or how many cars retired.",
+                       "how many cars retired, or the fastest lap (2004+).",
         "required": ["race"],          # from Grand Prix name + year
         "optional": ["driver"],
-        "metrics": ["winner", "podium", "driver_finish", "retirements"],
+        "metrics": ["winner", "podium", "driver_finish", "retirements", "fastest_lap"],
         "hops": "Result->Race, Result->Driver, Result->Constructor, Result->Status",
         "new_vs_m2": "new",
         "examples": [
@@ -163,7 +163,7 @@ INTENTS = {
     "out_of_scope": {
         "row": "Out of scope",
         "description": "Anything the graph cannot answer: non-F1 topics, opinions, data the graph "
-                       "does not hold (lap times, standings tables, weather, salaries, 2025+).",
+                       "does not hold (lap-by-lap times, lap records, standings tables, weather, salaries, 2025+).",
         "required": [],
         "optional": [],
         "metrics": [],
@@ -172,7 +172,7 @@ INTENTS = {
         "examples": [
             "What's the capital of France?",
             "Who is the best F1 driver of all time?",
-            "What was Hamilton's fastest lap time in Monaco 2019?",
+            "What is the lap record at Monza?",
             "How much does Verstappen earn per year?",
         ],
     },

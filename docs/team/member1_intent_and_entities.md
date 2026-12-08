@@ -1029,7 +1029,7 @@ questions are asked and answered by number, ordinal or name; 2025 non-prediction
 | Intent accuracy (hybrid) | 0.986, follow-ups 1.000, 0 rephrase requests on the test set |
 | Rules / embedding | 0.943 / 0.657 |
 | Held-out set (20 new questions, never tuned on) | hybrid 15/20, rules 11/20, embedding 12/20 |
-| QA test set (`eval_qa`) | 36/36 |
+| QA test set (`eval_qa`) | 40/40 |
 | 40 example questions in `intents.py` | 40/40 to the right intent and query |
 | `python intents.py` | 10 intents, 6 new |
 | Misspelt names | 10/10 handled (9 answered, 1 correctly asks which Schumacher); 0 false corrections on 174 correct questions |

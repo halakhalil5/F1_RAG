@@ -1,7 +1,7 @@
 # Milestone 3 report: Graph-RAG Formula 1 assistant
 
-> Status: skeleton. Sections marked **TODO (run ...)** are filled from `eval/results/` after running the
-> scripts against the live graph and with an API key. Numbers already given were produced by the scripts.
+> All numbers in this report were produced by the scripts in `eval/`, run against the live graph; the raw
+> outputs are in `eval/results/`.
 
 ## 1. System architecture
 
@@ -143,10 +143,10 @@ mode the actual finish is "unknown".
 
 | Intent | Entities needed | Example | Template(s) | Hops |
 |---|---|---|---|---|
-| driver_stats | driver (+ season / range / circuit) | How many podiums did Leclerc get in 2022? | `driver_stats.summary`, `driver_stats.at_circuit` | Result→Race→Season / Result→Race→Circuit |
+| driver_stats | driver (+ season / range / circuit) | How many podiums did Leclerc get in 2022? | `driver_stats.summary`, `driver_stats.at_circuit`, `driver_stats.by_season`, `driver_stats.fastest_laps` | Result→Race→Season / Result→Race→Circuit |
 | head_to_head | driver, driver_b (+ team, season) | Who finished ahead more often, Norris or Ricciardo at McLaren? | `head_to_head.race`, `.qualifying`, `.any_team` | Driver←Result→Race←Result→Driver, both →Constructor |
 | constructor_performance | constructor (+ season / range) | How reliable was Williams between 2014 and 2021? | `constructor.summary`, `constructor.drivers` | Result→Race→Season, →Status, →Driver |
-| race_result | race (GP + year) (+ driver) | Who won the 2019 German Grand Prix? | `race_result.winner/podium/driver_finish/retirements` | Result→Race, →Driver, →Constructor, →Status |
+| race_result | race (GP + year) (+ driver) | Who won the 2019 German Grand Prix? | `race_result.winner/podium/driver_finish/retirements/fastest_lap/driver_fastest_lap` | Result→Race, →Driver, →Constructor, →Status |
 | circuit_facts | circuit | Who has won the most races at Interlagos? | `circuit.info`, `circuit.top_winners` | Result→Race→Circuit |
 | qualifying_grid | race or driver (+ season) | Which driver gained the most places from the grid at Monza in 2021? | `qualifying.pole/driver_position/driver_summary/grid_gain`, `pole_from_grid` | Qualifying→Race, →Driver, →Constructor |
 | pit_stops | race (+ driver / team) | What was the fastest pit stop at the 2023 Qatar Grand Prix? | `pit_stops.fastest/driver_stops/avg_stops/team_avg` | PitStop→Race, PitStop→Driver←Result→Constructor |
@@ -163,7 +163,7 @@ season_history each extend one M2 query: 3 of the 4 question types in each are n
 checks these counts). Each intent's 4 example questions ask different things, not paraphrases. For example,
 head-to-head covers finishing ahead in a team, finishing ahead in one season, qualifying ahead, and shared races.
 
-All templates were run against the live graph by `python -m eval.eval_qa`: 36/36 items return the right intent,
+All 32 templates were run against the live graph by `python -m eval.eval_qa`: 40/40 items return the right intent,
 entities, template and status (`eval/results/qa_pipeline.csv`).
 
 ## 3. Intent classification comparison
@@ -262,6 +262,8 @@ Reading the flagged answers by hand:
   (championship position 20, points share 0). gpt-oss-120b explained these literally ("being 20th in the
   championship… took about −1.5 pp"). The explanation context should say what these defaults mean, and the
   team-mate gap should state its sign convention (negative = finished ahead).
+  *Fixed afterwards (§9 item 1): with each value's meaning in the context, gpt-oss-120b's faithfulness on these
+  6 cases rose to 1.000. The table above is the first run (`explanations_summary_v1_baseline.md`).*
 
 The app explains with Model A (gpt-oss-120b by default). On these 6 cases gpt-oss-20b did as well or better:
 the same fidelity, fully faithful, and the fastest. With only 6 cases the difference is two answers, so we
@@ -287,7 +289,7 @@ Failures are grouped by stage (intent, entity, query, model misread the rows, ha
 `eval/results/qa_error_analysis.md` covers the pipeline stages. Misreads and hallucinations come from
 `llm_answers.csv` (`extra_numbers`, `extra_names`).
 
-Pipeline stages (`python -m eval.eval_qa`, 36 items through the real pipeline against the live graph): **36/36
+Pipeline stages (`python -m eval.eval_qa`, 40 items through the real pipeline against the live graph): **40/40
 correct** for intent, entities, template and status. The only failure in the first run was an intent error: the
 follow-up "How many points did he score in 2012?" was moved to constructor_performance by the embedding model.
 It was fixed by keeping the previous intent when the message uses a pronoun and the rules agree with that intent.
@@ -407,24 +409,87 @@ What the table shows:
 | "Compare him with Räikkönen" asked for a second driver | "him" takes the cached driver; ambiguous after a head-to-head, so the system asks which one |
 | The answer check and the faithfulness metric accepted v × 100 for every value between 0 and 1, so a count of 1 let a leaked "100 points" pass (allam's Williams answer showed "Check: passed") | the percentage form is allowed only for rate columns (reliability, rates, shares); 5 new tests; saved answers and explanations rescored without new calls (3 of 560 answers and 2 of 24 explanations changed, all allam) |
 
+| Explanations misread values (0.8 podium rate read as "8 podiums", a −6.2 team-mate gap read as "behind", season-opener defaults read as real standings) | each feature value carries its meaning in the explanation context (`value_note()`); gpt-oss-120b faithfulness 0.667 → 1.000 on the 6 cases (§9 item 1) |
+| A message with two questions answered only one part | the message is split into its questions, each answered as its own turn with shared entities; a part waiting on a clarification is answered after it (§9 item 2) |
+| Fastest-lap questions were refused as out of scope, although every Result node stores the fastest lap | three templates (`race_result.fastest_lap`, `race_result.driver_fastest_lap`, `driver_stats.fastest_laps`, data from 2004); 4 QA items added (40/40) |
+| The most-podiums / most-wins leaderboards drew no subgraph (the drawing code expected a Points column) | the Result node is labelled with the column the leaderboard ranks by |
+
 ## 9. Remaining limitations
 
-* The explanation context does not yet explain the season-opener standing defaults or the sign of the
-  team-mate gap, so models can misread them (see §4).
-* For races after 2024 there is no same-season standings table (M1's standings features are same-season
-  only), so the app asks for the championship position and points share, together with the grid and
-  qualifying position. Left blank, they get the defaults: "no standing yet" (position = number of starters,
-  share 0) and, for the grid, the driver's median of the last 5 grid slots (M1 has no grid default; this is
-  our assumption). Last season's final table is never used. A what-if for such a race asks nothing and fills
-  every unknown with its default. The team mechanical-DNF rate and team-mate gap are the latest values in the
-  data (M1's mechanical-status mapping is not in this repo).
-* **Deliberate difference from M1's `predict_podium()`:** when the qualifying position is copied from the grid,
-  M1 sets `has_quali = 0`; we keep `has_quali = 1` for seasons from 1994. Every modern training row has
-  qualifying data, so `has_quali = 0` for a 2025 race would make it look like a pre-1994 row to the model.
-  Users can still set it to "no" in the form.
-* Points are Grand Prix points only. Older seasons' dropped-score rules are not applied, so "points leader" is
-  not always the champion.
-* Pit-stop durations are pit-lane times, not stationary times.
-* The rule classifier is tuned on our phrasing. Unusual wording falls to the embedding model, which often asks
-  for a rephrase.
-* One question type per message: "Who won and who took pole at the 2019 German GP?" answers only one part.
+Each limitation found during the work, how the system handles it now, and what is still not possible. Items 1
+and 2 were fixed in code; items 3-8 come from the data or from the brief's rules (no new labels, no
+retraining), so they cannot be removed, only handled openly.
+
+**1. Explanations misread some feature values — fixed.**
+* *Problem (§4, first run):* gpt-oss-120b turned the 0–1 podium rate 0.8 into "8 podiums in the last 5 races",
+  read a team-mate gap of −6.2 as "6.2 places behind" (negative means ahead), and explained season-opener
+  defaults literally ("being 20th in the championship…").
+* *Fix:* every feature in the explanation context now carries its meaning in brackets (`value_note()` in
+  `f1rag/answer.py`). A rate reads "80% of the driver's last 5 starts were podiums (a share, not a count)"; the
+  gap reads "finished on average 6.2 places AHEAD of the team-mate"; a no-data default reads "default: no
+  championship standing yet this season, not a real position"; flags read yes/no. One task rule tells the model
+  to follow these notes.
+* *Result (same 6 cases, same 4 models; before: `explanations_summary_v1_baseline.md`, after:
+  `explanations_summary.md`):* gpt-oss-120b faithfulness 0.667 → **1.000**, and both misreads are gone (it now
+  writes "80% of his last five starts", "6.2 places ahead", "placeholder championship position (20th)").
+  gpt-oss-20b and qwen stay at 1.000; top-3 fidelity stays 0.889 for the three larger models. allam-2-7b is
+  still unreliable (faithfulness 0.333 → 0.167; it ignores the notes and invents statistics).
+* *Still open:* the causal-keyword flag rose for the gpt-oss models (0.333), but reading the flagged sentences
+  shows false positives: "**because** he started from 8th" describes the model's weighting, and "not what
+  actually **caused** the result" is a disclaimer. Only allam's "which is why…" is truly causal. The keyword
+  flag needs negation handling; until then the raters' causal flag in the qualitative sheet decides.
+
+**2. One question per message — fixed.**
+* *Problem:* "Who won and who took pole at the 2019 German GP?" answered only one part.
+* *Fix:* `split_question()` in `f1rag/pipeline.py` splits a message at "and who / what / which / how…" or at a
+  second question mark, but only if the rule classifier recognises each part on its own as a different
+  question type (or the same type asked about two different things, e.g. the winner and the fastest lap). Each
+  part is answered as its own turn in the thread (the second is shown as "↳ part 2 of your message"). Entities
+  named once ("at the 2019 German GP", "where did **he** qualify") are shared by both parts. If the first part
+  needs a clarification ("Who won and who took pole?" → "Which race?"), the second part waits and is answered
+  after the reply; if the user moves on to a new question, it is dropped.
+* *Checked:* none of the 293 existing questions (intent test sets, QA test set, intent examples, embedding
+  bank) is split, single questions that merely contain "and" ("wins and podiums", "between 2020 and 2021") are
+  not split, and the QA test set stays at 40/40.
+* *Still open:* at most two parts; a part the rules do not recognise (or an out-of-scope part) keeps the
+  message whole, so only its main question is answered.
+
+**3. Races after 2024 have no same-season standings.**
+* *Why:* M1's standings features are same-season only and the data ends in 2024; last season's final table
+  means something else, so it is never used.
+* *Handled:* the app asks for the championship position and points share, together with the grid and
+  qualifying position. Left blank, they get the M1 defaults ("no standing yet": position = number of starters,
+  share 0); the grid gets the driver's median of the last 5 grid slots (M1 has no grid default; this is our
+  assumption). Defaulted fields are shown in gray; the explanation context lists every value the user did not
+  give, and a defaulted standing is marked "default … not a real position" (item 1).
+  A what-if for such a race asks nothing and fills every unknown with its default. The team mechanical-DNF rate
+  and team-mate gap are the latest values in the data (M1's mechanical-status mapping is not in this repo).
+
+**4. Deliberate difference from M1's `predict_podium()`.**
+* When the qualifying position is copied from the grid, M1 sets `has_quali = 0`; we keep `has_quali = 1` for
+  seasons from 1994. Every modern training row has qualifying data, so `has_quali = 0` for a 2025 race would
+  make it look like a pre-1994 row to the model. Users can still set it to "no" in the form.
+
+**5. Points are Grand Prix points only.**
+* *Why:* sprint results are not in the M2 schema, and the brief forbids extending the graph. Older seasons'
+  dropped-score rules are not applied either, so the "points leader" is not always the champion.
+* *Handled:* every points template carries a scope note ("Grand Prix points only, sprints excluded; not the
+  official championship order"), which goes into the prompt, so answers state what the figure covers.
+
+**6. Data that starts late or means something specific.**
+* Qualifying data starts in 1994, pit stops in 2011, fastest laps in 2004; pit-stop durations are pit-lane
+  times, not stationary times.
+* *Handled:* each template's scope note states its coverage; a question before the coverage gets "The
+  knowledge graph has no data for that question" with the scope note, and the language model is not called.
+  Pole positions before 1994 fall back to the driver who started from grid slot 1, and say so.
+
+**7. Team rebrands count as team changes.**
+* "Which drivers changed teams between 2020 and 2021?" lists Ocon (Renault → Alpine) and Stroll (Racing
+  Point → Aston Martin), whose teams were renamed. The data gives a renamed team a new constructor id, and we
+  kept Milestone 2's query 5 definition so both milestones agree (its expected answer lists the same six).
+
+**8. Unusual wording.**
+* The rule classifier is tuned on our phrasing; unusual wording falls to the embedding model (held-out
+  accuracy 0.75 for the deployed hybrid). We did not tune on the held-out set, which would hide the problem.
+* *Handled:* as the brief asks, an unsure classification gets a rephrase request instead of a guess, and
+  out-of-scope is never decided by embedding similarity alone.

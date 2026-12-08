@@ -18,7 +18,7 @@ from .intent_bank import BANK
 # --------------------------------------------------------------------------- lexical cues
 F1_CUE = re.compile(r"\b(f1|formula ?1|formula one|grand prix|gp|races?|racing|drivers?|teams?|constructors?|"
                     r"pole|podiums?|qualif\w*|pit|circuit|track|season|champion\w*|points?|grid|wins?|won|"
-                    r"retire\w*|dnf|q3|teammates?|stops?)\b", re.I)
+                    r"retire\w*|dnf|q3|teammates?|stops?|laps?)\b", re.I)
 FOLLOWUP_OPENER = re.compile(r"^\s*(and|what about|how about|same for|now|ok(ay)?,? (and|what about)|also)\b", re.I)
 
 OOS_PATTERNS = [
@@ -26,7 +26,7 @@ OOS_PATTERNS = [
     r"girlfriend|wife|married|dating|children", r"how old|\bage\b|birthday|born\b|height|how tall",
     r"recipe|movie|film|song|poem|joke|story", r"football|soccer|nba|tennis|cricket|world cup|olympic",
     r"stock|bitcoin|crypto|president|prime minister|election",
-    r"\btyres?\b|\btires?\b|compound", r"fastest lap|lap times?|lap record", r"top speed|horsepower|engine power|how fast (is|are|can|do|does)|\bspeed of\b|\bkm/?h\b|\bmph\b",
+    r"\btyres?\b|\btires?\b|compound", r"lap records?|(?<!fastest )\blap times\b|lap.by.lap|lap chart|sector times?",r"top speed|horsepower|engine power|how fast (is|are|can|do|does)|\bspeed of\b|\bkm/?h\b|\bmph\b",
     r"(best|greatest|worst|favou?rite) .*(of all time|ever|driver|team)|goat\b", r"overrated|underrated|opinion|do you think .*(better|best)",
     r"\bsprint", r"\b20(2[5-9]|3\d)\b", r"standings table|current standings", r"sponsor|ticket|merch",
     r"who will win the (championship|title)", r"translate|code|python|homework",
@@ -49,6 +49,7 @@ RULES: dict[str, list[tuple[str, float]]] = {
         (r"\b(podiums?|wins|victories|points|starts)\b.*\b(did|does|has|have|get|got|score|take)\b", 1),
         (r"\btop.(three|3) finishes\b|finished in the top", 1.5), (r"how (well|good) did", 1),
         (r"\bon average\b|usually finish|typical finish", 2), (r"\b(count|tally|total|number of)\b", 0.5),
+        (r"fastest laps\b|quickest laps\b|(times|races) .*fastest lap", 3),     # a count over races
     ],
     "head_to_head": [
         (r"\bvs\.?\b|\bversus\b|head.?to.?head|\bh2h\b", 3), (r"\bcompare\w*\b|\bcomparison\b", 2),
@@ -65,6 +66,7 @@ RULES: dict[str, list[tuple[str, float]]] = {
         (r"on the podium|podium (at|in|of|for)|top (three|3) (at|in|finishers)", 2),
         (r"where did .* finish|finish(ed)? (at|in) the\b|result of the|end(ed)? up|finishing position", 2.5),
         (r"retire\w*|did not finish|didn.t finish|fail\w* to finish|\bdnfs?\b|crash\w*|non.?finishers", 1.5),
+        (r"fastest lap\b|quickest lap\b|best lap\b|fastest lap time\b", 3),      # one race (data from 2004)
     ],
     "circuit_facts": [
         (r"where is|located|which (country|city)|what country", 3), (r"\b(circuit|track)\b", 1.5),

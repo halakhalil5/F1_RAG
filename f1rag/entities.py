@@ -40,7 +40,9 @@ COMPARE_PRONOUN_RE = re.compile(r"\b(he|his|him|she|her)\b", re.I)   # a person 
 
 # --------------------------------------------------------------------------- metric keywords
 METRIC_RULES = {   # intent -> ordered list of (regex, metric); first match wins
-    "driver_stats": [(r"compar|\bvs\.?\b|versus|season by season|year by year|each season|per season|improv|progress"
+    "driver_stats": [(r"fastest laps|quickest laps|fastest lap (count|tally|total)|(times|races) .*fastest lap",
+                      "fastest_laps"),
+                     (r"compar|\bvs\.?\b|versus|season by season|year by year|each season|per season|improv|progress"
                       r"|differ", "by_season"),
                      (r"podium|top three|top 3", "podiums"), (r"average|avg|mean", "avg_finish"),
                      (r"\bwins?\b|\bwon\b|victor", "wins"), (r"point|score", "points"),
@@ -49,7 +51,8 @@ METRIC_RULES = {   # intent -> ordered list of (regex, metric); first match wins
     "constructor_performance": [(r"reliab|dnf|retire|classified|finish rate|finished", "reliability"),
                                 (r"driver|who (drove|raced)|raced for|line-?up", "drivers"),
                                 (r"\bwins?\b|\bwon\b|victor", "wins"), (r"point|score", "points")],
-    "race_result": [(r"retire|dnf|did not finish|didn.t finish|out of the race", "retirements"),
+    "race_result": [(r"fastest lap|quickest lap|best lap|lap time", "fastest_lap"),
+                    (r"retire|dnf|did not finish|didn.t finish|out of the race", "retirements"),
                     (r"podium|top three|top 3|top-three", "podium"),
                     (r"where did|finish(ed)? (in|at)|what position|result for|classification|classified|"
                      r"final position|end(ed)? up", "driver_finish"),

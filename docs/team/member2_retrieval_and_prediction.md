@@ -23,7 +23,7 @@ saved M1 model scores them, SHAP explains the score, and an LLM puts that into w
 
 ### Logic
 
-* **One template library, no LLM-written Cypher.** There are 28 templates in `templates.py`, each a fixed
+* **One template library, no LLM-written Cypher.** There are 32 templates in `templates.py`, each a fixed
   Cypher string with `$parameters`.
 * `choose(intent, values)` picks the template from the intent and the asked metric. For example,
   `qualifying_grid` with a race and "most places gained" → `qualifying.grid_gain`.
@@ -172,13 +172,14 @@ from the grid; M1 sets 0. A 2025 row with `has_quali = 0` would look like a pre-
 
 ## Part C: QA test set and error analysis
 
-* **`eval/qa_testset.py`: 36 items**
-  * 25 normal, 4 follow-ups, 2 ambiguous names, 2 empty results, 2 out-of-scope, 1 missing slot;
-  * expected status: 31 answered, 2 no data, 2 out of scope, 1 clarify.
+* **`eval/qa_testset.py`: 40 items**
+  * 28 normal, 4 follow-ups, 2 ambiguous names, 3 empty results, 2 out-of-scope, 1 missing slot;
+  * expected status: 34 answered, 3 no data, 2 out of scope, 1 clarify;
+  * q37-q40 cover fastest laps (data from 2004), including an empty result for the 1998 Monaco GP.
 * **Gold facts** are the rows the correct template returns **at evaluation time** (`eval/gold.py`), not
   hand-written numbers, as the brief requires.
 * **`eval_qa.py`** runs every item through the real pipeline and checks intent, entities, template and
-  status: **36/36**.
+  status: **40/40**.
   * The only first-run failure: "How many points did he score in 2012?" was classified as a team question.
     Fixed by the pronoun rule.
 * **Error analysis by stage** (report §6):

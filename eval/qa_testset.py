@@ -1,5 +1,5 @@
 """
-Question-answering test set (Section 6): 36 items across all question types, including ambiguous names,
+Question-answering test set (Section 6): 40 items across all question types, including ambiguous names,
 follow-ups, a missing slot, out-of-scope questions and empty results.
 
 Gold facts are NOT hand-written numbers: they are the rows returned by the correct template (chosen from the
@@ -100,6 +100,19 @@ QA_TESTSET = [
     # ---------------- out of scope
     {"id": "q35", "turns": ["What is the capital of France?"], "intent": "out_of_scope", "entities": {},
      "expect_status": "out_of_scope", "kind": "out_of_scope"},
-    {"id": "q36", "turns": ["What was Hamilton's fastest lap time in Monaco 2019?"], "intent": "out_of_scope", "entities": {},
+    {"id": "q36", "turns": ["Who holds the lap record at Silverstone?"], "intent": "out_of_scope", "entities": {},
      "expect_status": "out_of_scope", "kind": "out_of_scope"},
+    # ---------------- fastest laps (Result.rank / fastestLapTime, data from 2004)
+    {"id": "q37", "turns": ["What was Hamilton's fastest lap time in Monaco 2019?"], "intent": "race_result",
+     "entities": {"driver": "Lewis Hamilton", "race": "2019 Monaco Grand Prix", "season": 2019, "metric": "fastest_lap"},
+     "expect_status": "answered", "kind": "normal"},
+    {"id": "q38", "turns": ["Who set the fastest lap at the 2021 Abu Dhabi Grand Prix?"], "intent": "race_result",
+     "entities": {"race": "2021 Abu Dhabi Grand Prix", "season": 2021, "metric": "fastest_lap"},
+     "expect_status": "answered", "kind": "normal"},
+    {"id": "q39", "turns": ["How many fastest laps did Bottas set in 2019?"], "intent": "driver_stats",
+     "entities": {"driver": "Valtteri Bottas", "season": 2019, "metric": "fastest_laps"},
+     "expect_status": "answered", "kind": "normal"},
+    {"id": "q40", "turns": ["Who set the fastest lap at the 1998 Monaco Grand Prix?"], "intent": "race_result",
+     "entities": {"race": "1998 Monaco Grand Prix", "season": 1998, "metric": "fastest_lap"},
+     "expect_status": "no_data", "kind": "empty"},
 ]
