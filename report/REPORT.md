@@ -75,6 +75,15 @@ The form has one field per Milestone 1 feature (21), grouped as in M1: grid, qua
 race, team form before the race, and context. Every field has a label, a unit, help text with its meaning, its
 valid range, its typical range and where its current value came from.
 
+| Way in | How | Starting values (gray = not given by the user) | Actual finish |
+|---|---|---|---|
+| From chat | a podium question in the chat opens the prediction view | values named in the message as user values; the rest from that race's data (for a race after 2024, computed from earlier races) | shown if the race is in the data (1950-2024) |
+| Load a real race | choose Season, Race and Driver, press "Load" | the driver's real pre-race row for that race | shown |
+| Manual input | press "Manual input" | the Milestone 1 defaults | "unknown" (no race chosen) |
+
+In every mode all fields are editable, "Default values" restores that mode's starting values, and "Predict"
+validates the form as it is.
+
 **Input types.**
 * Whole numbers (positions, counts): number input with step 1.
 * Rates and shares (0-1) and gaps: number input with step 0.01, shown with 3 decimals.
@@ -119,13 +128,13 @@ text also shows the 1%-99% range as the typical values.
 * "No team-mate comparison" = yes requires a team-mate gap of 0 (and the similar team rule).
 
 **Where values come from (gray = not given by the user).**
-* From chat: values in the message (grid, pole, qualifying position, grid penalty, pit-lane start) are user
-  values; everything else is filled in gray.
-* Load a real race: the driver's real pre-race row from the M1 feature table (1950-2024); for later races the
-  values are computed from earlier races with the M1 definitions; what cannot be computed (grid, qualifying,
-  standing) gets the M1 default.
-* Manual input: the M1 defaults (no standing yet, 20 starters, the M1 fill rules for the rest).
-* Every field starts with a value and stays editable; a changed value is no longer gray (a user value).
+* From chat: the user values are the grid, pole, qualifying position, grid penalty and pit-lane start named
+  in the message. For a race after 2024 the rest is computed from earlier races with the M1 definitions; what
+  cannot be computed gets its default (no standing yet; grid = the driver's median of the last 5 grid slots).
+* Load a real race: the row comes from the M1 feature table, so the selectors list only races from 1950-2024.
+* Manual input: no standing yet, 20 starters, the M1 fill rules for the rest.
+* After Predict, a value changed from a chat or loaded fill is no longer gray (a user value). In Manual input
+  edits are not marked, so the labels stay gray.
 
 **Refusal.** Pressing Predict validates the form as it is: an empty field (the user cleared it), a value
 outside its range, a non-whole number where one is required, or a rule conflict is refused. The field gets a
@@ -133,26 +142,24 @@ red border and a short message under it, a summary list is shown, and no probabi
 field that may stay empty is the Q1 gap when "Q1 gap unknown" is ticked; the M1 imputer then estimates it
 from the qualifying position.
 
-**Helpers.** "Default values" restores the values of the current mode (the loaded race, the chat pre-fill or the
-M1 defaults). "Manual input" forgets the loaded race and starts from the M1 defaults. Changing the race
-selectors without pressing Load shows a warning. After a real race is loaded, the actual finish is shown; if
-the user edited values, a caption says it is the real result and the edited values make a what-if. In manual
-mode the actual finish is "unknown".
+**Helpers.** "Manual input" forgets the loaded race. Changing the race selectors without pressing Load shows a
+warning. When the actual finish is shown and the user edited values, a caption says it is the real result and
+the edited values make a what-if.
 
 ## 2. Question types and examples
 
-| Intent | Entities needed | Example | Template(s) | Hops |
-|---|---|---|---|---|
-| driver_stats | driver (+ season / range / circuit) | How many podiums did Leclerc get in 2022? | `driver_stats.summary`, `driver_stats.at_circuit`, `driver_stats.by_season`, `driver_stats.fastest_laps` | Result→Race→Season / Result→Race→Circuit |
-| head_to_head | driver, driver_b (+ team, season) | Who finished ahead more often, Norris or Ricciardo at McLaren? | `head_to_head.race`, `.qualifying`, `.any_team` | Driver←Result→Race←Result→Driver, both →Constructor |
-| constructor_performance | constructor (+ season / range) | How reliable was Williams between 2014 and 2021? | `constructor.summary`, `constructor.drivers` | Result→Race→Season, →Status, →Driver |
-| race_result | race (GP + year) (+ driver) | Who won the 2019 German Grand Prix? | `race_result.winner/podium/driver_finish/retirements/fastest_lap/driver_fastest_lap` | Result→Race, →Driver, →Constructor, →Status |
-| circuit_facts | circuit | Who has won the most races at Interlagos? | `circuit.info`, `circuit.top_winners` | Result→Race→Circuit |
-| qualifying_grid | race or driver (+ season) | Which driver gained the most places from the grid at Monza in 2021? | `qualifying.pole/driver_position/driver_summary/grid_gain`, `pole_from_grid` | Qualifying→Race, →Driver, →Constructor |
-| pit_stops | race (+ driver / team) | What was the fastest pit stop at the 2023 Qatar Grand Prix? | `pit_stops.fastest/driver_stops/avg_stops/team_avg` | PitStop→Race, PitStop→Driver←Result→Constructor |
-| season_history | season or two seasons | Which drivers changed teams between 2020 and 2021? | `season.most_podiums/most_wins/counts/points_leader/constructor_leader/team_changes` | Result→Race→Season, →Constructor |
-| podium_prediction | driver (+ race, grid, qualifying) | Predict Norris at the 2024 Miami Grand Prix | prediction path | pre-race facts only |
-| out_of_scope | none | What's the capital of France? | none (refusal) | none |
+| Intent | Entities needed | Example | Template(s) | Hops | Result of the template |
+|---|---|---|---|---|---|
+| driver_stats | driver (+ season / range / circuit) | How many podiums did Leclerc get in 2022? | `driver_stats.summary`, `driver_stats.at_circuit`, `driver_stats.by_season`, `driver_stats.fastest_laps` | Result→Race→Season / Result→Race→Circuit | Leclerc 2022: Podiums = 11 |
+| head_to_head | driver, driver_b (+ team, season) | Who finished ahead more often, Norris or Ricciardo at McLaren? | `head_to_head.race`, `.qualifying`, `.any_team` | Driver←Result→Race←Result→Driver, both →Constructor | McLaren 2021-2022, 44 shared races: Norris ahead 32, Ricciardo 12 |
+| constructor_performance | constructor (+ season / range) | How reliable was Williams between 2014 and 2021? | `constructor.summary`, `constructor.drivers` | Result→Race→Season, →Status, →Driver | Williams 2014-2021: Reliability = 0.831 (266 of 320 entries classified) |
+| race_result | race (GP + year) (+ driver) | Who won the 2019 German Grand Prix? | `race_result.winner/podium/driver_finish/retirements/fastest_lap/driver_fastest_lap` | Result→Race, →Driver, →Constructor, →Status | 2019 German GP: Max Verstappen (Red Bull) |
+| circuit_facts | circuit | Who has won the most races at Interlagos? | `circuit.info`, `circuit.top_winners` | Result→Race→Circuit | Michael Schumacher, 4 wins |
+| qualifying_grid | race or driver (+ season) | Which driver gained the most places from the grid at Monza in 2021? | `qualifying.pole/driver_position/driver_summary/grid_gain`, `pole_from_grid` | Qualifying→Race, →Driver, →Constructor | Valtteri Bottas (Mercedes): grid 19 to 3rd, +16 |
+| pit_stops | race (+ driver / team) | What was the fastest pit stop at the 2023 Qatar Grand Prix? | `pit_stops.fastest/driver_stops/avg_stops/team_avg` | PitStop→Race, PitStop→Driver←Result→Constructor | Oscar Piastri (McLaren): 27.489 s |
+| season_history | season or two seasons | Which drivers changed teams between 2020 and 2021? | `season.most_podiums/most_wins/counts/points_leader/constructor_leader/team_changes` | Result→Race→Season, →Constructor | 6 drivers, e.g. Sainz McLaren to Ferrari |
+| podium_prediction | driver (+ race, grid, qualifying) | Predict Norris at the 2024 Miami Grand Prix | prediction path | pre-race facts only | Norris 2024 Miami: 0.307, no podium |
+| out_of_scope | none | What's the capital of France? | none (refusal) | none | refusal, no retrieval |
 
 Requirements met: 10 intents, every table row covered. Multi-hop types: driver_stats, head_to_head,
 circuit_facts, pit_stops, season_history. Multi-entity types: head_to_head, race_result (race + driver),
@@ -170,13 +177,23 @@ entities, template and status (`eval/results/qa_pipeline.csv`).
 
 70 labelled questions (7 per intent, phrased differently from the classifier bank) + 6 follow-ups, plus a
 20-question held-out set written after all tuning and never used to change the classifiers.
-Results from `eval/results/intent_summary*.md`. Confusion matrices: `eval/results/intent_confusion_*.png`.
+Results from `eval/results/intent_summary*.md`.
 
 | Method | First run (main set) | After improvement (main set) | Follow-ups (after) | Held-out (20) |
 |---|---|---|---|---|
 | Rule-based | 0.757 | 0.943 | 1.000 | 0.550 |
 | Embedding similarity (all-MiniLM-L6-v2, masked names) | 0.757 | 0.657 | 0.833 | 0.600 |
 | Hybrid (rules if confident, else embeddings) | 0.871 | **0.986** | 1.000 | **0.750** |
+
+![Confusion matrix: rule-based](../eval/results/intent_confusion_rules.png)
+![Confusion matrix: embedding similarity](../eval/results/intent_confusion_embedding.png)
+![Confusion matrix: hybrid (deployed)](../eval/results/intent_confusion_hybrid.png)
+
+On the 70-question main set, the rules' only errors are 4 driver_stats questions answered with a rephrase
+request. The embedding model misses 24: 21 are rephrase requests (most often for race_result 5, circuit_facts 4,
+driver_stats 3 and constructor_performance 3), and its 3 wrong routes all go to race_result (from
+constructor_performance, pit_stops and out_of_scope). The hybrid misses one question, a constructor_performance
+question routed to race_result.
 
 **Deployed: hybrid.** It has the highest accuracy on every set, including the held-out one, and asks for a
 rephrase least often. When neither part is sure (the embedding abstains and the rules have no clear winner),
@@ -256,7 +273,7 @@ Reading the flagged answers by hand:
 * **The causal-keyword flag over-counts.**
   * gpt-oss-20b was flagged for "rather than any single cause", which is a disclaimer.
   * qwen's flags ("driven by", "due to his total career starts") describe the model's weights, not
-    real-world causes. They are borderline, and the raters decide in the qualitative sheet.
+    real-world causes. They are borderline; the raters did not flag any qwen answer (§5).
   * allam's "that is why he…" is genuinely causal.
 * **Context problem found:** for a season opener the standings features hold their "no standing yet" values
   (championship position 20, points share 0). gpt-oss-120b explained these literally ("being 20th in the
@@ -280,8 +297,60 @@ report it rather than switch models.
 
 ## 5. Qualitative sheet
 
-**TODO (run `python -m eval.qualitative_sheet`)**: two raters fill `rater1_fluency`, `rater2_fluency` (1-5)
-and `causal_flag` in `eval/results/qualitative_sheet.csv` (40 questions x each model).
+`python -m eval.qualitative_sheet` runs the 4 example questions of each intent (40 questions) through the full
+pipeline for every compared model (4), giving 160 answers in `eval/results/qualitative_sheet.csv`. Two raters
+scored the fluency of every answer, and the causal flag was set by hand.
+
+Rubric (fluency 1-5): 5 = natural and concise; 4 = clear with minor issues; 3 = understandable but clumsy or
+robotic wording; 2 = awkward and hard to follow; 1 = broken or unreadable. Fluency is judged on the wording
+only, not on correctness. Causal flag = 1 if the answer presents a correlation or a model weight as a cause.
+
+The 16 out-of-scope answers are the app's fixed refusal text (no model call, identical for every model), so
+they were not scored. The table covers the other 144 answers (36 per model: 32 chat answers and
+4 prediction explanations).
+
+| Model | Rater 1 | Rater 2 | Mean | Chat answers | Explanations | Causal flags (of 36) |
+|---|---|---|---|---|---|---|
+| qwen3.8-27b | 4.75 | 4.64 | **4.69** | 4.80 | 3.88 | 0 |
+| gpt-oss-20b | 4.22 | 4.08 | 4.15 | 4.16 | 4.13 | 1 |
+| gpt-oss-120b | 4.14 | 4.03 | 4.08 | 4.11 | 3.88 | 1 |
+| allam-2-7b | 2.83 | 2.94 | 2.89 | 3.06 | 1.50 | 1 |
+
+(Chat and explanation columns: mean of both raters.)
+
+The full sheet (160 answers, both raters' scores, the causal flag and notes) is in
+`eval/results/qualitative_sheet.csv`.
+
+Mean fluency per intent (both raters, 16 answers per intent, 4 per model; out_of_scope not scored):
+
+| Intent | qwen3.8-27b | gpt-oss-20b | gpt-oss-120b | allam-2-7b |
+|---|---|---|---|---|
+| driver_stats | 4.88 | 4.13 | 3.88 | 3.25 |
+| head_to_head | 4.75 | 4.13 | 4.63 | 3.25 |
+| constructor_performance | 5.00 | 4.00 | 4.50 | 2.63 |
+| race_result | 4.38 | 4.25 | 3.63 | 3.00 |
+| circuit_facts | 5.00 | 4.50 | 4.00 | 3.63 |
+| qualifying_grid | 4.75 | 3.75 | 4.00 | 3.00 |
+| pit_stops | 5.00 | 4.50 | 4.25 | 2.75 |
+| season_history | 4.63 | 4.00 | 4.00 | 3.00 |
+| podium_prediction | 3.88 | 4.13 | 3.88 | 1.50 |
+
+Agreement: the raters gave the same score on 88.2% of the answers and were within one point on all of them
+(quadratic-weighted Cohen's kappa 0.92).
+
+* **qwen3.8-27b reads best** in chat: one natural sentence that puts the scope in a short clause. Its
+  explanations score lower because they open with a chatty greeting and run long.
+* **The gpt-oss models are clear but technical**: scope sentences in brackets, column names
+  ("Classified_Position = 1"), emoji numbering on one podium answer.
+* **allam-2-7b is understandable in chat but robotic** ("The data provided covers…", "Scope:" labels), and its
+  explanations break down: the Piastri explanation repeats the same paragraphs until it is cut off mid-sentence
+  and invents a team-mate ("Alvaro Peralta"); the Verstappen explanation repeats its summary three times.
+* **Causal language is rare**: 3 of 144 answers were flagged. allam's Verstappen explanation ("This is because
+  Max starts from the 2nd position…") is genuinely causal; gpt-oss-120b's Norris explanation says a pre-race
+  fact "helps explain why the model kept the probability modest"; gpt-oss-20b's flagged Piastri sentence
+  ("…not what actually caused the result") is a disclaimer, so the keyword check over-counts.
+* Fluency agrees with the automatic metrics: the model with the highest correctness (qwen) also reads best, and
+  allam is weakest on every measure.
 
 ## 6. Error analysis
 
@@ -293,6 +362,10 @@ Pipeline stages (`python -m eval.eval_qa`, 40 items through the real pipeline ag
 correct** for intent, entities, template and status. The only failure in the first run was an intent error: the
 follow-up "How many points did he score in 2012?" was moved to constructor_performance by the embedding model.
 It was fixed by keeping the previous intent when the message uses a pronoun and the rules agree with that intent.
+A later test found the same failure when "How many points did he score?" came after a race or team question
+(after a Williams question it answered with Williams' points), because the previous intent was then not a driver
+intent. It was fixed by trusting the rules' driver intent whenever the message has he, him, his, she or her
+(system test cases D21 and D22).
 
 Language-model errors (from `llm_answers.csv`):
 * **Misread the rows**: "How many cars retired from the 2016 Monaco GP?" → "Two cars". The row says
@@ -400,7 +473,7 @@ What the table shows:
 | App froze ~15 s when Neo4j was down | short driver timeouts; bolt:// for a local single instance |
 | Neo4j login failed on Windows: the system variable `USERNAME` (the login name) overrode the user in config.txt | Neo4j settings read from config.txt first; overrides only via `NEO4J_*` variables |
 | Groq retired the Llama models (`model_not_found`) | switched to the chat models Groq still serves; app defaults to the two best by our evaluation |
-| Follow-up "How many points did he score…?" sent to the team intent | keep the previous intent when a pronoun refers back and the rules agree |
+| Follow-up "How many points did he score…?" sent to the team intent, first after a driver question, later also after a race or team question | keep the previous intent when a pronoun refers back and the rules agree; and trust the rules' driver intent whenever the message has he, him, his, she or her |
 | Correctness metric demanded every column, penalising focused answers | gold facts = the asked metric's column(s); first row only for "most / fastest" questions |
 | Prediction pre-fill started from training medians with every "no data" flag at 0 (a debutant got median form; a season opener kept last year's standing) | same order as M1: collect values (user; lookup row for 1950-2024, never recomputed; for 2025+ computed from earlier races with the M1 definitions; what cannot be fetched (grid, qualifying, standing) is asked from the user and defaulted if left blank; a what-if is defaulted without asking), then the M1 fill rules set each default with its flag, only the Q1 gap is left to the pipeline's GapImputer, then `predict_proba`. Rules hold on all 24,588 M1 rows; the history estimates match the lookup on 1,500 real rows; contradictory edits in the form are refused |
 | The cache showed slots from different questions (the 2020 British GP next to circuit Monaco; an old second driver) | gp, circuit and race are replaced together; driver_b is dropped after a non-comparison question |
@@ -421,7 +494,7 @@ Each limitation found during the work, how the system handles it now, and what i
 and 2 were fixed in code; items 3-8 come from the data or from the brief's rules (no new labels, no
 retraining), so they cannot be removed, only handled openly.
 
-**1. Explanations misread some feature values — fixed.**
+**1. Explanations misread some feature values: fixed.**
 * *Problem (§4, first run):* gpt-oss-120b turned the 0–1 podium rate 0.8 into "8 podiums in the last 5 races",
   read a team-mate gap of −6.2 as "6.2 places behind" (negative means ahead), and explained season-opener
   defaults literally ("being 20th in the championship…").
@@ -438,9 +511,9 @@ retraining), so they cannot be removed, only handled openly.
 * *Still open:* the causal-keyword flag rose for the gpt-oss models (0.333), but reading the flagged sentences
   shows false positives: "**because** he started from 8th" describes the model's weighting, and "not what
   actually **caused** the result" is a disclaimer. Only allam's "which is why…" is truly causal. The keyword
-  flag needs negation handling; until then the raters' causal flag in the qualitative sheet decides.
+  flag needs negation handling; until then the raters' causal flag decides (3 of 144 answers, §5).
 
-**2. One question per message — fixed.**
+**2. One question per message: fixed.**
 * *Problem:* "Who won and who took pole at the 2019 German GP?" answered only one part.
 * *Fix:* `split_question()` in `f1rag/pipeline.py` splits a message at "and who / what / which / how…" or at a
   second question mark, but only if the rule classifier recognises each part on its own as a different

@@ -145,7 +145,7 @@ The pipeline calls `answer()` for model A and model B **in parallel** (thread po
 | Failed call → only "API connection error" + direct reading of results | `api_error=True` + `fallback_text`, per model card | the user still sees the facts |
 | Chat compares two chosen models side by side | sidebar Model A / Model B; two cards labelled with the model id, latency and tokens | |
 | Metrics: correctness, faithfulness, out-of-scope refusal, explanation fidelity, latency, tokens | `metrics.py`, `eval_llm.py`, `eval_explanations.py` | |
-| Qualitative sheet: 1-5 fluency for two raters, causal flag, 40 questions × each model | `qualitative_sheet.py` → CSV with two rater columns, a suggested causal flag and the raters' causal flag | scores filled by hand (not done yet, see section 9) |
+| Qualitative sheet: 1-5 fluency for two raters, causal flag, 40 questions × each model | `qualitative_sheet.py` → CSV with two rater columns, a suggested causal flag and the raters' causal flag | scores filled by hand by two raters (section 9) |
 | Before-and-after: weakest metric, one change, rerun, both numbers | prompt v1 → v2 for chat answers; value notes for explanations (section 8) | |
 
 ### How the metrics are defined (`eval/metrics.py`)
@@ -323,7 +323,7 @@ task rule tells the model to follow these notes:
 * **Causal flag:** the rise for the gpt-oss models is keyword false positives. "because he started from 8th"
   describes what the model relies on, and "not what actually caused the result" is a disclaimer. Only allam's
   "which is why..." is truly causal. The keyword flag needs negation handling; until then the raters' causal flag
-  in the qualitative sheet decides.
+  decides (section 9: 3 of 144 answers flagged).
 * Input tokens rose by 107-115 per explanation (the notes). Latency changes are mostly Groq speed.
 
 ## 8. Before-and-after: two improvements
@@ -354,23 +354,29 @@ both numbers recorded.
 
 ## 9. Qualitative sheet
 
-**Status: not filled yet.** `eval/results/qualitative_sheet.csv` has 160 rows (the 40 example questions, 4 per
-intent, × 4 models) with the columns `rater1_fluency`, `rater2_fluency`, `causal_flag_suggested`, `causal_flag`
-and `notes`. Both rater columns and `causal_flag` are empty; only the keyword suggestion is filled. The file is
-from 28 November 2026, older than later changes to the prompts, templates and explanation context, so
-regenerate it (`python -m eval.qualitative_sheet`) before rating. Report section 5 is still a TODO.
+**Status: rated.** `eval/results/qualitative_sheet.csv` has 160 rows (the 40 example questions, 4 per intent,
+× 4 models) with the columns `rater1_fluency`, `rater2_fluency`, `causal_flag_suggested`, `causal_flag` and
+`notes`. Two raters scored fluency, and the causal flag was set by hand. Full write-up: report section 5.
 
-**Fluency rubric (1-5, reading quality, not correctness):**
+**Fluency rubric (1-5, wording only, not correctness):** 5 = natural and concise; 4 = clear with minor issues;
+3 = understandable but clumsy or robotic wording; 2 = awkward and hard to follow; 1 = broken or unreadable.
+**Causal flag** = 1 if the answer presents a correlation or a model weight as a cause.
 
-| Score | Meaning |
-|---|---|
-| 5 | reads like a person wrote it: clear, natural, well structured |
-| 4 | clear and natural, with one small awkward part |
-| 3 | understandable but stiff, repetitive or robotic |
-| 2 | hard to follow |
-| 1 | broken, confusing, or not an answer |
+The 16 out-of-scope answers are the fixed refusal text (no model call), so they were not scored; 144 answers
+were (36 per model: 32 chat answers and 4 prediction explanations).
 
-**Causal flag** = 1 if the answer presents something as a cause ("because he started on pole", "due to his
-form"). Each rater fills their own column without looking at the other's. To report: mean fluency per model
-per rater, how often the raters agree (same score, within 1 point), the causal-flag rate per model, and one best
-and one worst example.
+| Model | Rater 1 | Rater 2 | Mean | Chat answers | Explanations | Causal flags (of 36) |
+|---|---|---|---|---|---|---|
+| qwen3.8-27b | 4.75 | 4.64 | **4.69** | 4.80 | 3.88 | 0 |
+| gpt-oss-20b | 4.22 | 4.08 | 4.15 | 4.16 | 4.13 | 1 |
+| gpt-oss-120b | 4.14 | 4.03 | 4.08 | 4.11 | 3.88 | 1 |
+| allam-2-7b | 2.83 | 2.94 | 2.89 | 3.06 | 1.50 | 1 |
+
+* **Agreement:** same score on 88.2% of the answers, within one point on all of them (quadratic-weighted
+  Cohen's kappa 0.92).
+* **qwen reads best** in chat; its explanations score lower (a chatty "Hello, I'm Box Box" opening, long text).
+* **gpt-oss is clear but technical:** scope sentences in brackets, column names ("Classified_Position = 1").
+* **allam is robotic** ("The data provided covers…", "Scope:" labels), and its explanations break down: the
+  Piastri one repeats paragraphs until it is cut off and invents a team-mate ("Alvaro Peralta").
+* **Causal flags:** 3 of 144. Only allam's "This is because Max starts from the 2nd position…" is genuinely
+  causal; gpt-oss-20b's flagged sentence is a disclaimer, which confirms the keyword check over-counts.

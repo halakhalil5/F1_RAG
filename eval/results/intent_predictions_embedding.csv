@@ -64,7 +64,7 @@ main,Use the model to forecast Norris at Zandvoort in 2024,podium_prediction,,po
 main,What's the probability that Leclerc reaches the podium in Monaco 2024?,podium_prediction,,REPHRASE,0.777,embedding,False
 main,What is the tallest mountain in Africa?,out_of_scope,,out_of_scope,0.286,embedding,True
 main,Which F1 driver is the most talented in your opinion?,out_of_scope,,out_of_scope,0.875,embedding,True
-main,What was the lap record at Monza in 2020?,out_of_scope,,REPHRASE,0.608,embedding,False
+main,What was the lap record at Monza in 2020?,out_of_scope,,race_result,0.685,embedding,False
 main,Which tyre compounds did Ferrari pick at the 2022 British Grand Prix?,out_of_scope,,race_result,0.706,embedding,False
 main,How much is Lewis Hamilton paid by Ferrari?,out_of_scope,,out_of_scope,0.671,embedding,True
 main,Who will be world champion in 2026?,out_of_scope,,out_of_scope,0.611,embedding,True

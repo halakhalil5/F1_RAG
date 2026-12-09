@@ -80,6 +80,15 @@ On Windows, Neo4j credentials are read from `config.txt` first: the system varia
 
 Gold facts are the rows returned by the correct template at evaluation time (`eval/gold.py`), not hand-written numbers.
 
+## Report
+
+* The final report is `report/REPORT.md`. Open it on GitHub (or in VS Code's Markdown preview) to see the
+  tables, the architecture diagram (Mermaid) and the confusion-matrix images.
+* It reads its numbers from `eval/results/`; to reproduce them run the commands in the Evaluation table
+  (graph-only scripts need Neo4j; LLM scripts need GROQ_API_KEY; `--rescore` options make no API calls).
+* The filled qualitative sheet is `eval/results/qualitative_sheet.csv`; running `python -m eval.qualitative_sheet`
+  again regenerates the sheet and overwrites the scores, so keep a copy.
+
 ## How the pre-race features are computed
 
 The podium model needs standings and recent form, which are **not** in the graph. The graph is **not**
@@ -158,6 +167,7 @@ eval/                   test sets and evaluation scripts
   metrics.py            M3  correctness, faithfulness, refusal, fidelity, causal flag
   qualitative_sheet.py  M3  sheet for the two raters
   test_answer_check.py  M3  tests for the answer check and the faithfulness rate rule
+  test_system.py        all 100 chat cases and 29 prediction checks against a pandas oracle; writes system_test_report.md
 artifacts/              saved Milestone 1 model + metadata
 data/                   Kaggle CSVs (Milestones 1 and 2)
 m2/                     Milestone 2 graph builder (unchanged)
@@ -173,3 +183,4 @@ logs/                   one JSON line per turn (git-ignored)
 | 2 | Graph retrieval + podium prediction | `f1rag/templates.py`, `prediction.py`, `eval/qa_testset.py`, `eval/eval_qa.py`, `eval/gold.py`, `eval/eval_explanations.py` |
 | 3 | LLM layer | `f1rag/answer.py`, `llm.py`, `answer_check.py`, `eval/eval_llm.py`, `eval/metrics.py`, `eval/qualitative_sheet.py`, `eval/test_answer_check.py` |
 | 4 | Session state and integration | `f1rag/pipeline.py`, `ui_theme.py`, `app.py`, `contracts.py` |
+| All | End-to-end system test (shared) | `eval/test_system.py` |

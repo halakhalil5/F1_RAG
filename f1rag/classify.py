@@ -177,6 +177,10 @@ def followup_intent(message: str, last_intent: str) -> str:
 
 
 PERSON_PRONOUN = re.compile(r"\b(he|she|him|his|her|they|them|their)\b", re.I)
+# pronouns that can only mean a driver ("they/them/their" can mean a team, so they are not here)
+DRIVER_PRONOUN = re.compile(r"\b(he|him|his|she|her)\b", re.I)
+# intents about a driver: "driver" is a required slot, plus qualifying_grid (driver OR race, checked in code)
+DRIVER_INTENTS = frozenset([k for k, v in INTENTS.items() if "driver" in v["required"]] + ["qualifying_grid"])
 COMPARE_PRONOUN = re.compile(r"\b(he|his|him|she|her)\b", re.I)
 CONFIDENT = 3.0          # rule score at which the rules are sure (HybridClassifier.CONFIDENT)
 
@@ -364,6 +368,10 @@ class HybridClassifier:
         # agree with that turn's intent, so the embedding model must not move it to another intent
         if r.intent and r.intent == last_intent and PERSON_PRONOUN.search(message):
             return IntentResult(intent=r.intent, score=r.score, method="cached", is_followup=True)
+        # the same question after a race or team turn: "he/him/his/she/her" can only mean a driver, so when the
+        # rules pick a driver intent the embedding model must not move it to the team intent
+        if r.intent in DRIVER_INTENTS and DRIVER_PRONOUN.search(message):
+            return r
         e = self.emb.classify(message, last_intent)
         if e.intent is None:
             # the embedding is unsure: use the rules only if their answer has no rival (one clue, lead >= 1.0);
