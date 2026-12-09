@@ -65,6 +65,7 @@ streamlit run app.py
 | `python -m eval.eval_intents` | accuracy + confusion matrix: rules vs embeddings vs hybrid (70 labelled questions + follow-ups) |
 | `python -m eval.tune_embedding` | embedding min-score / margin chosen by leave-one-out on the example bank |
 | `python -m eval.eval_qa` | 40 QA items through the real pipeline; error analysis by stage |
+| `python -m eval.test_system` | 100 chat cases (all 32 templates, follow-ups, ambiguity, empty results, refusals, two-part questions) and 29 prediction checks; every graph answer compared with an oracle recomputed from the CSVs, plus retrieval-trace checks (`system_test_report.md`) |
 | `python -m eval.eval_llm` | all models x zero/few-shot x prompt v1/v2 on the same gold rows: correctness, faithfulness, refusal, latency, tokens |
 | `python -m eval.eval_llm --rescore` | re-grades the saved answers with the current metrics, no API calls (`llm_summary.md`) |
 | `python -m eval.eval_llm --check-eval` | answer check (post-generation) off vs on for prompt v1/v2 zero-shot, all models (+ v1 few-shot for allam), reusing the saved answers: `llm_summary_check.md` |

@@ -412,6 +412,7 @@ What the table shows:
 | Explanations misread values (0.8 podium rate read as "8 podiums", a −6.2 team-mate gap read as "behind", season-opener defaults read as real standings) | each feature value carries its meaning in the explanation context (`value_note()`); gpt-oss-120b faithfulness 0.667 → 1.000 on the 6 cases (§9 item 1) |
 | A message with two questions answered only one part | the message is split into its questions, each answered as its own turn with shared entities; a part waiting on a clarification is answered after it (§9 item 2) |
 | Fastest-lap questions were refused as out of scope, although every Result node stores the fastest lap | three templates (`race_result.fastest_lap`, `race_result.driver_fastest_lap`, `driver_stats.fastest_laps`, data from 2004); 4 QA items added (40/40) |
+| "Did Leclerc finish the 2019 Monaco GP?" returned the race winner: a race question naming a driver but no metric word defaulted to "winner"; "How did Alonso do at the 2023 Monaco GP?" got a rephrase request (found by `eval/test_system.py`) | a race question that names a driver now defaults to that driver's result (also after a "which Schumacher?" clarification); a rule and an example phrasing added for "how did X do at the … GP". System test: 100/100 chat cases and 29/29 prediction checks, every graph answer equal to a pandas oracle on the CSVs |
 | The most-podiums / most-wins leaderboards drew no subgraph (the drawing code expected a Points column) | the Result node is labelled with the column the leaderboard ranks by |
 
 ## 9. Remaining limitations

@@ -67,6 +67,7 @@ RULES: dict[str, list[tuple[str, float]]] = {
         (r"where did .* finish|finish(ed)? (at|in) the\b|result of the|end(ed)? up|finishing position", 2.5),
         (r"retire\w*|did not finish|didn.t finish|fail\w* to finish|\bdnfs?\b|crash\w*|non.?finishers", 1.5),
         (r"fastest lap\b|quickest lap\b|best lap\b|fastest lap time\b", 3),      # one race (data from 2004)
+        (r"how did .+ (do|get on|go|fare|perform) (at|in) the .*(grand prix|\bgp\b)", 2.5),  # one driver, one race
     ],
     "circuit_facts": [
         (r"where is|located|which (country|city)|what country", 3), (r"\b(circuit|track)\b", 1.5),

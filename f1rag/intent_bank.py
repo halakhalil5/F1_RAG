@@ -58,6 +58,7 @@ BANK = {
         "Which team won the YEAR GP Grand Prix?",
         "How many DNFs were there at the YEAR GP Grand Prix?",
         "Did DRIVER finish the YEAR GP Grand Prix?",
+        "How did DRIVER do at the YEAR GP Grand Prix?",
         "Who set the fastest lap at the YEAR GP Grand Prix?",
         "What was DRIVER's fastest lap time at CIRCUIT YEAR?",
         "Quickest race lap of the YEAR GP Grand Prix",

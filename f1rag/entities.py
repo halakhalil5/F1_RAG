@@ -427,7 +427,12 @@ def extract(message: str, intent: str, cache: dict | None = None, is_followup: b
     if metric is None and is_followup and c_vals.get("_intent") == intent:
         metric = c_vals.get("metric")
     if intent in DEFAULT_METRIC:
-        vals["metric"] = metric or DEFAULT_METRIC[intent]
+        default = DEFAULT_METRIC[intent]
+        # a race question naming a driver but no metric word ("Did Leclerc finish the 2019 Monaco GP?",
+        # "How did Alonso do at…") asks about that driver's result, not the winner
+        if intent == "race_result" and ("driver" in vals or "driver" in ents.ambiguous):
+            default = "driver_finish"
+        vals["metric"] = metric or default
 
     # ---------------- reuse the session cache
     named_now = set(vals) | set(ents.ambiguous)
